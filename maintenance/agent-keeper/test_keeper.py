@@ -360,5 +360,10 @@ class PickNowTests(ServerTests):
         self.make()
         self.assertEqual(self.pick("Bearer " + old)[0], 401)
 
+    def test_manifest_opens_pick_now_path(self):
+        from pathlib import Path
+        manifest = json.loads((Path(__file__).resolve().parent / "automaton.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["application"]["openPaths"], ["/api/pick-now"])
+
 if __name__ == "__main__":
     unittest.main()
