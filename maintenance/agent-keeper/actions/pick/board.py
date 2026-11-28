@@ -409,6 +409,18 @@ def queue_unblocked(gh: GitHub, board: dict, config: Config) -> list:
     return moved
 
 
+ACTIVE_RUN_STATUSES = {"queued", "in_progress", "waiting", "pending", "requested"}
+
+
+def active_workflow_runs(gh: GitHub, config: Config) -> list:
+    """In-flight runs of agent-issue.yml in the home repository."""
+    try:
+        listing = gh.get(f"/repos/{config.full(HOME_REPO)}/actions/workflows/agent-issue.yml/runs?per_page=10") or {}
+    except BoardError:
+        return []
+    return [r for r in (listing.get("workflow_runs") or []) if r.get("status") in ACTIVE_RUN_STATUSES]
+
+
 def running_issues(gh: GitHub, config: Config) -> list:
     """Open issues labelled agent:go in the picked repositories."""
     found = []
@@ -468,7 +480,19 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None) -> dict:
     result = {"picked": "", "message": "", "moved": []}
     runner_ok = runner_ok or runner_registered
     board = load_board(gh, config)
+    home_running = [c for c in board["cards"]
+                    if c["status"] == RUNNING and c["short"] == HOME_REPO and c["short"] in config.repos
+                    and c["open"] and "agent:go" not in c["labels"]]
+    taken = None
+    active_home = []
+    if home_running:
+        taken = running_issues(gh, config)
+        untracked = max(0, len(active_workflow_runs(gh, config)) - len(taken))
+        active_home = home_running[:untracked]
+    active_home_ids = {c["item"] for c in active_home}
     for card in board["cards"]:
+        if card["item"] in active_home_ids:
+            continue
         if card["status"] == RUNNING and card["short"] in config.repos and card["open"] and run_prs(card):
             try:
                 move(gh, board, card, REVIEW)
@@ -479,7 +503,12 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None) -> dict:
     if not runner_ok(gh, config):
         result["message"] = "The runner is not set up yet; nothing picked."
         return result
-    taken = running_issues(gh, config)
+    if taken is None:
+        taken = running_issues(gh, config)
+    for card in active_home:
+        key = (card["repo"], card["number"])
+        if key not in taken:
+            taken.append(key)
     if len(taken) >= config.parallel:
         result["message"] = "An agent:go issue is open; nothing to pick."
         return result

@@ -12,10 +12,11 @@ def card(number, status="Ready for agents", repo="rzvdaniel/automaton", labels=(
 
 
 class Fake:
-    def __init__(self, cards, taken=(), runners=None):
+    def __init__(self, cards, taken=(), runners=None, runs=()):
         self.cards, self.taken, self.calls = cards, list(taken), []
         self.blockers = {}
         self.runners = runners or {"runners": [{"labels": [{"name": "agent"}]}]}
+        self.runs = list(runs)
 
     def get(self, path):
         if "labels=agent:go" in path:
@@ -23,6 +24,8 @@ class Fake:
             return [{"number": n} for r, n in self.taken if r == repo]
         if "/actions/runners" in path:
             return self.runners
+        if "/actions/workflows/agent-issue.yml/runs" in path:
+            return {"workflow_runs": self.runs}
         if "/dependencies/blocked_by" in path:
             return self.blockers.get(path.split("/issues/")[1].split("/")[0], [])
         return {}
@@ -395,6 +398,31 @@ class NeedsChangesTests(unittest.TestCase):
         gh = Fake([card(1, status="Ready for agents"), card(2, status="Verify", repo="rzvdaniel/automaton-apps", prs=[pr])])
         out = board.pick_up(gh, cfg())
         self.assertEqual(out["picked"], "rzvdaniel/automaton-apps#2")
+
+    def test_home_repo_branch_run_not_redispatched_while_active(self):
+        pr = self._pr(1878, "fix/1876", reviews=[self._rev("CHANGES_REQUESTED", "CHANGES NEEDED", "2026-11-28T10:00:00Z", assoc="OWNER")])
+        pr["createdAt"] = "2026-11-28T09:00:00Z"
+        cards = [
+            card(1, status="Ready for agents"),
+            card(1876, status="Verify", repo="rzvdaniel/automaton", prs=[pr]),
+        ]
+        gh = Fake(cards)
+        first = board.pick_up(gh, cfg())
+        self.assertEqual(first["picked"], "rzvdaniel/automaton#1876")
+        # Simulate board state after start() moved the card to Running and the dispatched workflow is in progress.
+        cards[1]["status"] = "Running"
+        gh.runs = [{"status": "in_progress"}]
+        second = board.pick_up(gh, cfg())
+        self.assertEqual(second["picked"], "")
+        self.assertEqual(second["moved"], [])
+        dispatches = [c for c in gh.calls if c[0] == "POST" and "dispatches" in c[1]]
+        self.assertEqual(len(dispatches), 1)
+        # Once the workflow finishes and the review is cleared, the card moves back to Verify.
+        gh.runs = [{"status": "completed"}]
+        pr["reviews"]["nodes"].append(self._rev("APPROVED", "LGTM", "2026-11-28T10:30:00Z", assoc="OWNER"))
+        third = board.pick_up(gh, cfg())
+        self.assertIn("rzvdaniel/automaton#1876 to Verify", third["moved"])
+        self.assertEqual(third["picked"], "rzvdaniel/automaton#1")
 
     def test_moves_to_inbox_after_two_fix_rounds(self):
         pr = self._pr(10, "fix/10", reviews=[
