@@ -134,8 +134,8 @@ items(first: 100) { nodes {
     number title state body url repository { nameWithOwner }
     labels(first: 30) { nodes { name } }
     comments(last: 30) { nodes { author { login } body createdAt url } }
-    closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number url state createdAt headRefName reviews(last: 10) { nodes { state body createdAt } } comments(last: 20) { nodes { body createdAt } } } }
-    timelineItems(last: 20, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { ... on CrossReferencedEvent { source { ... on PullRequest { number url state createdAt headRefName reviews(last: 10) { nodes { state body createdAt } } comments(last: 20) { nodes { body createdAt } } } } } } }
+    closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number url state createdAt headRefName reviews(last: 10) { nodes { state body createdAt authorAssociation } } } }
+    timelineItems(last: 20, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { ... on CrossReferencedEvent { source { ... on PullRequest { number url state createdAt headRefName reviews(last: 10) { nodes { state body createdAt authorAssociation } } } } } } }
     labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } }
   } }
 } }
@@ -183,20 +183,32 @@ def run_prs(card: dict) -> list:
     return [p for p in card["prs"] if not started or not _ts(p.get("createdAt")) or _ts(p["createdAt"]) >= started]
 
 
-def _is_changes_needed(item: dict) -> bool:
-    return item.get("state") == "CHANGES_REQUESTED" or "CHANGES NEEDED" in (item.get("body") or "")
+TRUSTED_REVIEW_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 
 
-def _is_review_event(item: dict) -> bool:
-    return item.get("state") in ("CHANGES_REQUESTED", "APPROVED") or "CHANGES NEEDED" in (item.get("body") or "") or "APPROVED" in (item.get("body") or "")
+def _first_line(body: str) -> str:
+    for line in (body or "").splitlines():
+        stripped = line.strip()
+        if stripped:
+            return stripped
+    return ""
+
+
+def _is_changes_needed(review: dict) -> bool:
+    return review.get("state") == "CHANGES_REQUESTED" or _first_line(review.get("body") or "").startswith("CHANGES NEEDED")
+
+
+def _is_trusted_review(review: dict) -> bool:
+    return (review.get("authorAssociation") in TRUSTED_REVIEW_ASSOCIATIONS
+            and review.get("state") in ("CHANGES_REQUESTED", "APPROVED", "COMMENTED"))
 
 
 def needs_changes_pr(card: dict) -> tuple[dict, int] | None:
-    """Return (pr, changes_needed_count) for the first open PR whose latest review asks for changes, or None."""
+    """Return (pr, changes_needed_count) for the first open PR whose latest trusted review asks for changes, or None."""
     for pr in card["prs"]:
         if pr.get("state") not in (None, "OPEN"):
             continue
-        events = [e for e in ((pr.get("reviews") or {}).get("nodes") or []) + ((pr.get("comments") or {}).get("nodes") or []) if e and _is_review_event(e)]
+        events = [e for e in ((pr.get("reviews") or {}).get("nodes") or []) if e and _is_trusted_review(e)]
         events.sort(key=lambda e: _ts(e.get("createdAt")) or 0)
         if events and _is_changes_needed(events[-1]):
             return pr, sum(1 for e in events if _is_changes_needed(e))
@@ -408,9 +420,9 @@ def running_issues(gh: GitHub, config: Config) -> list:
 
 
 def start(gh: GitHub, config: Config, board: dict, card: dict, branch: str = "") -> None:
-    """Starts a run for a card: dispatch first (outside the home repository), then mark it taken, so a failed dispatch never leaves
-    agent:go blocking the queue."""
-    if card["short"] != HOME_REPO:
+    """Starts a run for a card: dispatch first (outside the home repository, or when a branch is given), then mark it taken, so a
+    failed dispatch never leaves agent:go blocking the queue."""
+    if card["short"] != HOME_REPO or branch:
         path = f"/repos/{config.full(HOME_REPO)}/actions/workflows/agent-issue.yml/dispatches"
         base = {"repo": card["repo"], "number": str(card["number"])}
         extra = config.dispatch_inputs()
@@ -423,7 +435,8 @@ def start(gh: GitHub, config: Config, board: dict, card: dict, branch: str = "")
             if not extra or "HTTP 422" not in str(error):
                 raise
             gh.request("POST", path, {"ref": "main", "inputs": base})
-    gh.request("POST", f"/repos/{card['repo']}/issues/{card['number']}/labels", {"labels": ["agent:go"]})
+    if not (card["short"] == HOME_REPO and branch):
+        gh.request("POST", f"/repos/{card['repo']}/issues/{card['number']}/labels", {"labels": ["agent:go"]})
     try:
         move(gh, board, card, RUNNING)
     except BoardError:
