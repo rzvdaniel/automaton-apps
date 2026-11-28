@@ -12,10 +12,11 @@ def card(number, status="Ready for agents", repo="rzvdaniel/automaton", labels=(
 
 
 class Fake:
-    def __init__(self, cards, taken=(), runners=None):
+    def __init__(self, cards, taken=(), runners=None, runs=()):
         self.cards, self.taken, self.calls = cards, list(taken), []
         self.blockers = {}
         self.runners = runners or {"runners": [{"labels": [{"name": "agent"}]}]}
+        self.runs = list(runs)
 
     def get(self, path):
         if "labels=agent:go" in path:
@@ -23,6 +24,8 @@ class Fake:
             return [{"number": n} for r, n in self.taken if r == repo]
         if "/actions/runners" in path:
             return self.runners
+        if "/actions/workflows/agent-issue.yml/runs" in path:
+            return {"workflow_runs": self.runs}
         if "/dependencies/blocked_by" in path:
             return self.blockers.get(path.split("/issues/")[1].split("/")[0], [])
         return {}
@@ -319,6 +322,121 @@ class ScopeTests(unittest.TestCase):
     def test_complete_and_unknown(self):
         self.assertIsNone(board.scope_problem(board.token_scopes(self.gh("project, repo, workflow"))))
         self.assertIsNone(board.scope_problem(board.token_scopes(self.gh(None))))  # fine-grained token: no header
+
+
+class NeedsChangesTests(unittest.TestCase):
+    def _pr(self, number=10, branch="fix/10", reviews=(), state="OPEN"):
+        return {"number": number, "url": f"u/{number}", "state": state, "headRefName": branch,
+                "reviews": {"nodes": list(reviews)}}
+
+    def _rev(self, state="COMMENTED", body="", at="2026-11-28T10:00:00Z", assoc="COLLABORATOR"):
+        return {"state": state, "body": body, "createdAt": at, "authorAssociation": assoc}
+
+    def test_picks_pr_needing_changes_before_ready_card(self):
+        pr = self._pr(1878, "fix/1876", reviews=[self._rev("COMMENTED", "CHANGES NEEDED\nTier: low", "2026-11-28T10:00:00Z")])
+        gh = Fake([
+            card(1, status="Ready for agents"),
+            card(1876, status="Verify", repo="rzvdaniel/automaton-apps", prs=[pr]),
+        ])
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["picked"], "rzvdaniel/automaton-apps#1876")
+        dispatches = [c for c in gh.calls if c[0] == "POST" and "dispatches" in c[1]]
+        self.assertEqual(dispatches[0][2]["inputs"]["branch"], "fix/1876")
+
+    def test_dispatches_branch_for_home_repo_without_double_trigger(self):
+        pr = self._pr(1878, "fix/1876", reviews=[self._rev("CHANGES_REQUESTED", "CHANGES NEEDED", "2026-11-28T10:00:00Z", assoc="OWNER")])
+        gh = Fake([
+            card(1, status="Ready for agents"),
+            card(1876, status="Verify", repo="rzvdaniel/automaton", prs=[pr]),
+        ])
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["picked"], "rzvdaniel/automaton#1876")
+        dispatches = [c for c in gh.calls if c[0] == "POST" and "dispatches" in c[1]]
+        self.assertEqual(len(dispatches), 1)
+        self.assertEqual(dispatches[0][2]["inputs"], {"repo": "rzvdaniel/automaton", "number": "1876", "branch": "fix/1876"})
+        self.assertFalse([c for c in gh.calls if c[0] == "POST" and "/labels" in c[1]])
+        self.assertIn(("move", "I1876", "o-Running"), gh.calls)
+
+    def test_ignores_untrusted_reviews_and_substring_mentions(self):
+        untrusted = self._pr(10, "fix/10", reviews=[
+            self._rev("CHANGES_REQUESTED", "CHANGES NEEDED", "2026-11-28T10:00:00Z", assoc="NONE"),
+            self._rev("COMMENTED", "CHANGES NEEDED", "2026-11-28T11:00:00Z", assoc="CONTRIBUTOR"),
+        ])
+        quoted = self._pr(11, "fix/11", reviews=[
+            self._rev("COMMENTED", "Addressed CHANGES NEEDED from earlier", "2026-11-28T10:00:00Z", assoc="OWNER"),
+        ])
+        gh = Fake([
+            card(1, status="Ready for agents"),
+            card(2, status="Verify", prs=[untrusted]),
+            card(3, status="Verify", prs=[quoted]),
+        ])
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["picked"], "rzvdaniel/automaton#1")
+
+    def test_ignores_pr_when_newer_review_approved_or_clean_commented(self):
+        pr_approved = self._pr(10, "fix/10", reviews=[
+            self._rev("CHANGES_REQUESTED", "CHANGES NEEDED", "2026-11-28T10:00:00Z"),
+            self._rev("APPROVED", "LGTM", "2026-11-28T11:00:00Z"),
+        ])
+        pr_clean_comment = self._pr(11, "fix/11", reviews=[
+            self._rev("COMMENTED", "CHANGES NEEDED\nImportant: 1", "2026-11-28T10:00:00Z"),
+            self._rev("COMMENTED", "Tier: low - looks good\nImportant: 0, Nit: 0", "2026-11-28T11:00:00Z"),
+        ])
+        gh = Fake([
+            card(1, status="Ready for agents"),
+            card(2, status="Verify", prs=[pr_approved]),
+            card(3, status="Verify", prs=[pr_clean_comment]),
+        ])
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["picked"], "rzvdaniel/automaton#1")
+
+    def test_untrusted_approval_cannot_suppress_trusted_changes_needed(self):
+        pr = self._pr(10, "fix/10", reviews=[
+            self._rev("CHANGES_REQUESTED", "CHANGES NEEDED", "2026-11-28T10:00:00Z", assoc="COLLABORATOR"),
+            self._rev("APPROVED", "LGTM", "2026-11-28T11:00:00Z", assoc="NONE"),
+        ])
+        gh = Fake([card(1, status="Ready for agents"), card(2, status="Verify", repo="rzvdaniel/automaton-apps", prs=[pr])])
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["picked"], "rzvdaniel/automaton-apps#2")
+
+    def test_home_repo_branch_run_not_redispatched_while_active(self):
+        pr = self._pr(1878, "fix/1876", reviews=[self._rev("CHANGES_REQUESTED", "CHANGES NEEDED", "2026-11-28T10:00:00Z", assoc="OWNER")])
+        pr["createdAt"] = "2026-11-28T09:00:00Z"
+        cards = [
+            card(1, status="Ready for agents"),
+            card(1876, status="Verify", repo="rzvdaniel/automaton", prs=[pr]),
+        ]
+        gh = Fake(cards)
+        first = board.pick_up(gh, cfg())
+        self.assertEqual(first["picked"], "rzvdaniel/automaton#1876")
+        # Simulate board state after start() moved the card to Running and the dispatched workflow is in progress.
+        cards[1]["status"] = "Running"
+        gh.runs = [{"status": "in_progress"}]
+        second = board.pick_up(gh, cfg())
+        self.assertEqual(second["picked"], "")
+        self.assertEqual(second["moved"], [])
+        dispatches = [c for c in gh.calls if c[0] == "POST" and "dispatches" in c[1]]
+        self.assertEqual(len(dispatches), 1)
+        # Once the workflow finishes and the review is cleared, the card moves back to Verify.
+        gh.runs = [{"status": "completed"}]
+        pr["reviews"]["nodes"].append(self._rev("APPROVED", "LGTM", "2026-11-28T10:30:00Z", assoc="OWNER"))
+        third = board.pick_up(gh, cfg())
+        self.assertIn("rzvdaniel/automaton#1876 to Verify", third["moved"])
+        self.assertEqual(third["picked"], "rzvdaniel/automaton#1")
+
+    def test_moves_to_inbox_after_two_fix_rounds(self):
+        pr = self._pr(10, "fix/10", reviews=[
+            self._rev("CHANGES_REQUESTED", "CHANGES NEEDED", "2026-11-28T09:00:00Z"),
+            self._rev("CHANGES_REQUESTED", "CHANGES NEEDED", "2026-11-28T10:00:00Z"),
+            self._rev("CHANGES_REQUESTED", "CHANGES NEEDED", "2026-11-28T11:00:00Z"),
+        ])
+        gh = Fake([card(2, status="Verify", prs=[pr])])
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["picked"], "")
+        self.assertIn("rzvdaniel/automaton#2 to Inbox", out["moved"])
+        self.assertIn(("move", "I2", "o-Inbox"), gh.calls)
+        self.assertTrue(any(c[0] == "POST" and "/labels" in c[1] and c[2] == {"labels": ["agent:human-review"]} for c in gh.calls))
+        self.assertTrue(any(c[0] == "POST" and "/comments" in c[1] and "2 fix rounds" in c[2]["body"] for c in gh.calls))
 
 
 if __name__ == "__main__":

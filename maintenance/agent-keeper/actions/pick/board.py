@@ -134,8 +134,8 @@ items(first: 100) { nodes {
     number title state body url repository { nameWithOwner }
     labels(first: 30) { nodes { name } }
     comments(last: 30) { nodes { author { login } body createdAt url } }
-    closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number url state createdAt } }
-    timelineItems(last: 20, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { ... on CrossReferencedEvent { source { ... on PullRequest { number url state createdAt } } } } }
+    closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number url state createdAt headRefName reviews(last: 10) { nodes { state body createdAt authorAssociation } } } }
+    timelineItems(last: 20, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { ... on CrossReferencedEvent { source { ... on PullRequest { number url state createdAt headRefName reviews(last: 10) { nodes { state body createdAt authorAssociation } } } } } } }
     labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } }
   } }
 } }
@@ -181,6 +181,38 @@ def run_prs(card: dict) -> list:
     work that mentions the issue) are ignored. When the start or a PR's creation time is unknown, the PR counts."""
     started = card.get("started")
     return [p for p in card["prs"] if not started or not _ts(p.get("createdAt")) or _ts(p["createdAt"]) >= started]
+
+
+TRUSTED_REVIEW_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
+
+
+def _first_line(body: str) -> str:
+    for line in (body or "").splitlines():
+        stripped = line.strip()
+        if stripped:
+            return stripped
+    return ""
+
+
+def _is_changes_needed(review: dict) -> bool:
+    return review.get("state") == "CHANGES_REQUESTED" or _first_line(review.get("body") or "").startswith("CHANGES NEEDED")
+
+
+def _is_trusted_review(review: dict) -> bool:
+    return (review.get("authorAssociation") in TRUSTED_REVIEW_ASSOCIATIONS
+            and review.get("state") in ("CHANGES_REQUESTED", "APPROVED", "COMMENTED"))
+
+
+def needs_changes_pr(card: dict) -> tuple[dict, int] | None:
+    """Return (pr, changes_needed_count) for the first open PR whose latest trusted review asks for changes, or None."""
+    for pr in card["prs"]:
+        if pr.get("state") not in (None, "OPEN"):
+            continue
+        events = [e for e in ((pr.get("reviews") or {}).get("nodes") or []) if e and _is_trusted_review(e)]
+        events.sort(key=lambda e: _ts(e.get("createdAt")) or 0)
+        if events and _is_changes_needed(events[-1]):
+            return pr, sum(1 for e in events if _is_changes_needed(e))
+    return None
 
 
 def shaped(card: dict) -> bool:
@@ -377,6 +409,18 @@ def queue_unblocked(gh: GitHub, board: dict, config: Config) -> list:
     return moved
 
 
+ACTIVE_RUN_STATUSES = {"queued", "in_progress", "waiting", "pending", "requested"}
+
+
+def active_workflow_runs(gh: GitHub, config: Config) -> list:
+    """In-flight runs of agent-issue.yml in the home repository."""
+    try:
+        listing = gh.get(f"/repos/{config.full(HOME_REPO)}/actions/workflows/agent-issue.yml/runs?per_page=10") or {}
+    except BoardError:
+        return []
+    return [r for r in (listing.get("workflow_runs") or []) if r.get("status") in ACTIVE_RUN_STATUSES]
+
+
 def running_issues(gh: GitHub, config: Config) -> list:
     """Open issues labelled agent:go in the picked repositories."""
     found = []
@@ -387,13 +431,15 @@ def running_issues(gh: GitHub, config: Config) -> list:
     return found
 
 
-def start(gh: GitHub, config: Config, board: dict, card: dict) -> None:
-    """Starts a run for a card: dispatch first (outside the home repository), then mark it taken, so a failed dispatch never leaves
-    agent:go blocking the queue."""
-    if card["short"] != HOME_REPO:
+def start(gh: GitHub, config: Config, board: dict, card: dict, branch: str = "") -> None:
+    """Starts a run for a card: dispatch first (outside the home repository, or when a branch is given), then mark it taken, so a
+    failed dispatch never leaves agent:go blocking the queue."""
+    if card["short"] != HOME_REPO or branch:
         path = f"/repos/{config.full(HOME_REPO)}/actions/workflows/agent-issue.yml/dispatches"
         base = {"repo": card["repo"], "number": str(card["number"])}
         extra = config.dispatch_inputs()
+        if branch:
+            extra["branch"] = branch
         try:
             gh.request("POST", path, {"ref": "main", "inputs": {**base, **extra}})
         except BoardError as error:
@@ -401,7 +447,8 @@ def start(gh: GitHub, config: Config, board: dict, card: dict) -> None:
             if not extra or "HTTP 422" not in str(error):
                 raise
             gh.request("POST", path, {"ref": "main", "inputs": base})
-    gh.request("POST", f"/repos/{card['repo']}/issues/{card['number']}/labels", {"labels": ["agent:go"]})
+    if not (card["short"] == HOME_REPO and branch):
+        gh.request("POST", f"/repos/{card['repo']}/issues/{card['number']}/labels", {"labels": ["agent:go"]})
     try:
         move(gh, board, card, RUNNING)
     except BoardError:
@@ -433,7 +480,19 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None) -> dict:
     result = {"picked": "", "message": "", "moved": []}
     runner_ok = runner_ok or runner_registered
     board = load_board(gh, config)
+    home_running = [c for c in board["cards"]
+                    if c["status"] == RUNNING and c["short"] == HOME_REPO and c["short"] in config.repos
+                    and c["open"] and "agent:go" not in c["labels"]]
+    taken = None
+    active_home = []
+    if home_running:
+        taken = running_issues(gh, config)
+        untracked = max(0, len(active_workflow_runs(gh, config)) - len(taken))
+        active_home = home_running[:untracked]
+    active_home_ids = {c["item"] for c in active_home}
     for card in board["cards"]:
+        if card["item"] in active_home_ids:
+            continue
         if card["status"] == RUNNING and card["short"] in config.repos and card["open"] and run_prs(card):
             try:
                 move(gh, board, card, REVIEW)
@@ -444,11 +503,41 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None) -> dict:
     if not runner_ok(gh, config):
         result["message"] = "The runner is not set up yet; nothing picked."
         return result
-    taken = running_issues(gh, config)
+    if taken is None:
+        taken = running_issues(gh, config)
+    for card in active_home:
+        key = (card["repo"], card["number"])
+        if key not in taken:
+            taken.append(key)
     if len(taken) >= config.parallel:
         result["message"] = "An agent:go issue is open; nothing to pick."
         return result
     running_areas = {a for a in (area(c) for c in board["cards"] if (c["repo"], c["number"]) in taken) if a}
+    for card in board["cards"]:
+        if card["status"] not in (REVIEW, READY) or card["short"] not in config.repos or not card["open"]:
+            continue
+        if any(lbl in card["labels"] for lbl in ("agent:human-review", "agent:failed", "agent:go")):
+            continue
+        nc = needs_changes_pr(card)
+        if not nc:
+            continue
+        pr, rounds = nc
+        if rounds > 2:
+            try:
+                move(gh, board, card, INBOX)
+            except BoardError:
+                continue
+            gh.request("POST", f"/repos/{card['repo']}/issues/{card['number']}/labels", {"labels": ["agent:human-review"]})
+            gh.request("POST", f"/repos/{card['repo']}/issues/{card['number']}/comments",
+                       {"body": f"Moved to Inbox: PR #{pr['number']} still needs changes after 2 fix rounds."})
+            result["moved"].append(f"{card['repo']}#{card['number']} to {INBOX}")
+            continue
+        if taken and (not area(card) or area(card) in running_areas):
+            continue
+        start(gh, config, board, card, branch=pr.get("headRefName") or "")
+        result["picked"] = f"{card['repo']}#{card['number']}"
+        result["message"] = f"Picked {result['picked']} (PR #{pr['number']} needs changes)."
+        return result
     for card in board["cards"]:
         if card["status"] != READY or card["short"] not in config.repos or not card["open"]:
             continue
