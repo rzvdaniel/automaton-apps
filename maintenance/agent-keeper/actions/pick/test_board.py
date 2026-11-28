@@ -531,7 +531,7 @@ class VerifyTests(unittest.TestCase):
         self.assertIn("waiting", res["message"].lower())
         self.assertEqual(calls, [])
 
-    def test_verify_dispatches_for_new_version_with_review_tool_and_model(self):
+    def test_verify_dispatches_for_new_version_with_verify_tool_and_model(self):
         card = {"id": "I1", "status": {"name": "Verify"}, "content": {
             "number": 5, "title": "T", "state": "OPEN", "body": "Done when ok", "url": "u",
             "repository": {"nameWithOwner": "rzvdaniel/automaton"},
@@ -539,7 +539,7 @@ class VerifyTests(unittest.TestCase):
             "closedByPullRequestsReferences": {"nodes": []}, "timelineItems": {"nodes": []}, "labelEvents": {"nodes": []},
         }}
         gh, calls = self._gh(cards=[card], v_runs=[{"status": "completed", "conclusion": "success", "display_title": "1.2.2"}])
-        c = board.Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_REVIEW_CLI": "agy", "AGENT_REVIEW_MODEL": "sonnet"})
+        c = board.Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_VERIFY_CLI": "agy", "AGENT_VERIFY_MODEL": "sonnet"})
         res = board.verify(gh, c, get_version=lambda: "1.2.3")
         self.assertTrue(res["started"])
         self.assertEqual(res["version"], "1.2.3")

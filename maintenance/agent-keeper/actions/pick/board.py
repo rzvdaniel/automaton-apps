@@ -42,6 +42,8 @@ class Config:
     agent_model: str = ""
     review_cli: str = ""
     review_model: str = ""
+    verify_cli: str = ""
+    verify_model: str = ""
     verify_enabled: bool = True
     api_base_url: str = ""
 
@@ -53,7 +55,7 @@ class Config:
 
     def verify_dispatch_inputs(self, version: str = "") -> dict:
         """Inputs for verify-release.yml: version plus the verification tool/model from apps#532."""
-        pairs = {"version": version, "agent_cli": self.review_cli, "agent_model": self.review_model}
+        pairs = {"version": version, "agent_cli": self.verify_cli, "agent_model": self.verify_model}
         return {k: v for k, v in pairs.items() if v}
 
     @classmethod
@@ -72,12 +74,12 @@ class Config:
             raise BoardError("AGENT_PARALLEL must be 1 or 2.")
         runner_repo = (env.get("AGENT_REPO") or "").strip().removeprefix("https://github.com/").strip("/")
         choice = {}
-        for key in ("AGENT_CLI", "AGENT_REVIEW_CLI"):
+        for key in ("AGENT_CLI", "AGENT_REVIEW_CLI", "AGENT_VERIFY_CLI"):
             value = (env.get(key) or "").strip().lower()
             if value not in ("", "claude", "agy"):
                 raise BoardError(f"{key} must be claude or agy.")
             choice[key] = value
-        for key in ("AGENT_MODEL", "AGENT_REVIEW_MODEL"):
+        for key in ("AGENT_MODEL", "AGENT_REVIEW_MODEL", "AGENT_VERIFY_MODEL"):
             value = (env.get(key) or "").strip()
             if value and not MODEL_NAME.match(value):
                 raise BoardError(f"{key} has characters that are not allowed.")
@@ -89,9 +91,10 @@ class Config:
             verify_enabled = False
         else:
             raise BoardError("VERIFY_ENABLED must be true or false.")
-        api_base_url = (env.get("API_BASE_URL") or "").strip().rstrip("/")
+        api_base_url = (env.get("AUTOMATON_API_URL") or env.get("API_BASE_URL") or "").strip().rstrip("/")
         return cls(token, match.group(1), int(match.group(2)), repos, int(raw), runner_repo,
                    choice["AGENT_CLI"], choice["AGENT_MODEL"], choice["AGENT_REVIEW_CLI"], choice["AGENT_REVIEW_MODEL"],
+                   choice["AGENT_VERIFY_CLI"], choice["AGENT_VERIFY_MODEL"],
                    verify_enabled, api_base_url)
 
     def full(self, repo: str) -> str:
