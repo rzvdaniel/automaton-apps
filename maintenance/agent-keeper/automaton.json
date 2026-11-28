@@ -47,6 +47,9 @@
       "dataDirectory": "data",
       "mounts": []
     },
+    "openPaths": [
+      "/api/pick-now"
+    ],
     "settings": [
       {
         "name": "API_BASE_URL",
