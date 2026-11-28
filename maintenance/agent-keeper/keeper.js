@@ -6,6 +6,9 @@
   var tabN = document.getElementById("tab-n");
   var TABS = ["queue", "machine", "setup"];
   var state = null, queue = null, latest = {}, tokenProblem = null, repoVars = null, message = "", poll = null, tab = "queue", refreshTimer = null;
+  var watchCard = null, watchTimer = null, watchData = null, watchError = "", watchFollow = true, watchFocus = null, watchStopping = false;
+  var watchDrawer = document.getElementById("watch-drawer"), watchScrim = document.getElementById("watch-scrim");
+  var watchTitle = document.getElementById("watch-title"), watchBody = document.getElementById("watch-body"), watchClose = document.getElementById("watch-close");
   var LABELS = { setup: "Set up", status: "Refresh status", remove: "Remove", "update-tools": "Update tools" };
   var REFRESH_MS = 5 * 60 * 1000;
 
@@ -64,7 +67,9 @@
   }
 
   function stepsFor(card) {
-    var names = ["Picked", "Implement", "Pull request", "Reviews", "Merge gate"];
+    var reviewTool = (state && state.agents && state.agents.AGENT_REVIEW_CLI) || "claude";
+    var reviewLabel = "Reviews · " + (reviewTool === "agy" ? "gemini" : reviewTool);
+    var names = ["Picked", "Implement", "Pull request", reviewLabel, "Merge gate"];
     var current = card.status === "Verify" ? 4 : card.pr ? 3 : 1;
     return '<ol class="steps" aria-label="Run steps">' + names.map(function (n, i) { return '<li class="' + (i < current ? "done" : i === current ? "on" : "") + '">' + esc(n) + "</li>"; }).join("") + "</ol>";
   }
@@ -83,8 +88,10 @@
     var c = q.running[0], a = q.agent || {};
     var html = '<div class="a-card run"><div class="a-card__head"><h2 class="a-card__title">Running now</h2>' + (c && c.started ? '<span class="a-pill a-pill--running">' + esc(mins((q.now - c.started) / 60)) + "</span>" : "") + "</div>";
     if (!c) return html + '<p class="a-hint">No agent issue is running.</p></div>';
+    var ghUrl = c.runUrl || c.url;
     return html + link(c.url, ref(c) + " " + c.title, "run__title") + '<div class="meta">' + chip(a.tool, a.tool + (a.model ? " · " + a.model : "")) +
-      "<span>" + esc(c.short) + (c.pr ? " · PR " + link(c.pr.url, "#" + c.pr.number) + " opened" : " · no pull request yet") + "</span></div>" + stepsFor(c) + "</div>";
+      "<span>" + esc(c.short) + (c.pr ? " · PR " + link(c.pr.url, "#" + c.pr.number) + " opened" : " · no pull request yet") + "</span></div>" + stepsFor(c) +
+      '<div class="btns"><button class="a-btn a-btn--primary" type="button" data-watch="0">Watch live</button>' + (ghUrl ? link(ghUrl, "Run on GitHub", "a-btn") : "") + "</div></div>";
   }
 
   function needsCard(q) {
@@ -326,6 +333,13 @@
     if (update) update.addEventListener("click", function () { start("update-tools"); });
     var log = document.getElementById("show-log");
     if (log) log.addEventListener("click", function (e) { e.preventDefault(); var l = document.getElementById("log"); l.hidden = !l.hidden; });
+    Array.prototype.forEach.call(view.querySelectorAll("[data-watch]"), function (b) {
+      b.addEventListener("click", function () {
+        var idx = parseInt(b.getAttribute("data-watch"), 10) || 0;
+        var card = queue && queue.ok && queue.data.running && queue.data.running[idx];
+        if (card) openWatch(card, b);
+      });
+    });
     Array.prototype.forEach.call(view.querySelectorAll("[data-again]"), function (b) {
       b.addEventListener("click", function () {
         var parts = b.getAttribute("data-again").split("#");
@@ -347,6 +361,151 @@
       });
     });
   }
+
+  function formatLogLine(raw) {
+    var s = String(raw || ""), ts = "", rest = s;
+    var m = s.match(/^(\d{2}:\d{2}:\d{2})\s+(.*)$/);
+    if (m) { ts = m[1]; rest = m[2]; }
+    else {
+      var iso = s.match(/^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z?\s+(.*)$/);
+      if (iso) { ts = iso[1]; rest = iso[2]; }
+    }
+    var cls = "ok";
+    if (/^\$\s/.test(rest)) cls = "t";
+    else if (/^(?:WARN|ERROR|FAIL|merge-gate:\s*WARN)/i.test(rest)) cls = "w";
+    else if (/^edit\s/i.test(rest)) cls = "c";
+    else if (/^(?:agent-run:|…|\.\.\.)/.test(rest)) cls = "m";
+    return (ts ? '<span class="t">' + esc(ts) + "</span> " : "") + '<span class="' + cls + '">' + esc(rest) + "</span>";
+  }
+
+  function watchChips(card, meta) {
+    var files = meta.filesChanged || 0;
+    var step = String(meta.step || "").toLowerCase();
+    var steps = [
+      { key: "read", label: "read the issue" },
+      { key: "branch", label: "claimed branch" },
+      { key: "edit", label: files ? "edited " + files + (files === 1 ? " file" : " files") : "edited files" },
+      { key: "test", label: "running tests" },
+      { key: "pr", label: "pull request" },
+      { key: "review", label: "reviews" }
+    ];
+    var order = { read: 0, issue: 0, branch: 1, edit: 2, implement: 2, test: 3, tests: 3, pr: 4, "pull-request": 4, review: 5, reviews: 5 };
+    var cur = step in order ? order[step] : (card.pr ? 4 : files ? 2 : 1);
+    return steps.map(function (st, i) {
+      var cls = i < cur ? "act done" : i === cur ? "act on" : "act";
+      return '<span class="' + cls + '">' + esc(st.label) + "</span>";
+    }).join("");
+  }
+
+  function renderWatch() {
+    if (!watchCard || !watchDrawer) return;
+    var c = watchCard, meta = (watchData && watchData.meta) || {}, lines = (watchData && watchData.lines) || [];
+    var a = (queue && queue.ok && queue.data.agent) || {};
+    var tool = meta.tool || a.tool || "claude", model = meta.model || a.model || "";
+    var elapsedMin = c.started ? Math.max(0, (Date.now() / 1000 - c.started) / 60) : (meta.elapsedMinutes || 0);
+    var limitMin = meta.limitMinutes || 100;
+    var files = meta.filesChanged != null ? String(meta.filesChanged) : "–";
+    var diffHint = (meta.insertions != null || meta.deletions != null) ? "+" + (meta.insertions || 0) + " / −" + (meta.deletions || 0) : "no edits yet";
+    var tests = meta.testsTotal != null ? String(meta.testsTotal) : "0";
+    var testsHint = meta.testsSummary || (meta.testsPassed != null ? meta.testsPassed + " passed" + (meta.testsRunning ? ", " + meta.testsRunning + " running" : "") : "none yet");
+    var p = parsed(), runnerName = (p && p.runnerName) || (state && state.config && state.config.name) || "runner";
+    var prevLog = document.getElementById("watch-log");
+    var prevScroll = prevLog ? prevLog.scrollTop : 0;
+
+    watchTitle.textContent = ref(c) + " " + c.title;
+    var logHtml = watchError ? '<span class="w">' + esc(watchError) + "</span>" :
+      lines.length ? lines.map(formatLogLine).join("\n") : '<span class="m">Waiting for live output from ' + esc(runnerName) + "…</span>";
+    var stopOff = !state || !state.admin || watchStopping ? " disabled" : "";
+
+    watchBody.innerHTML =
+      '<div class="wsum">' +
+        '<div class="a-card"><span class="k">Tool</span><span class="v">' + esc(toolName(tool)) + '</span><span class="h">' + esc(tool + (model ? " · " + model : "")) + "</span></div>" +
+        '<div class="a-card"><span class="k">Running for</span><span class="v">' + esc(mins(elapsedMin)) + '</span><span class="h">limit ' + esc(limitMin) + " min</span></div>" +
+        '<div class="a-card"><span class="k">Files changed</span><span class="v">' + esc(files) + '</span><span class="h">' + esc(diffHint) + "</span></div>" +
+        '<div class="a-card"><span class="k">Test runs</span><span class="v">' + esc(tests) + '</span><span class="h">' + esc(testsHint) + "</span></div>" +
+      "</div>" +
+      '<div class="acts" aria-label="What the agent has done">' + watchChips(c, meta) + "</div>" +
+      '<div class="loghead"><span class="live">Live output · ' + esc(runnerName) + ' · secrets masked</span><label><input type="checkbox" id="watch-follow"' + (watchFollow ? " checked" : "") + "> Follow</label></div>" +
+      '<div class="log" id="watch-log" role="log" aria-live="off">' + logHtml + "</div>" +
+      '<div class="card-end" style="padding-top:0"><span class="a-muted small">Stop cancels the run and moves the card back to Ready for agents with a comment.</span><button class="a-btn a-btn--danger" type="button" id="watch-stop"' + stopOff + ">" + (watchStopping ? "Stopping…" : "Stop run") + "</button></div>";
+
+    var logEl = document.getElementById("watch-log");
+    if (logEl) logEl.scrollTop = watchFollow ? logEl.scrollHeight : prevScroll;
+    var followEl = document.getElementById("watch-follow");
+    if (followEl) followEl.addEventListener("change", function () {
+      watchFollow = followEl.checked;
+      if (watchFollow && logEl) logEl.scrollTop = logEl.scrollHeight;
+    });
+    var stopEl = document.getElementById("watch-stop");
+    if (stopEl) stopEl.addEventListener("click", function () {
+      if (!window.confirm("Cancel this GitHub Actions run and move " + ref(c) + " back to Ready for agents?")) return;
+      watchStopping = true;
+      renderWatch();
+      post("api/stop", { repo: c.repo, number: c.number, runId: c.runId || null }).then(function (r) {
+        watchStopping = false;
+        if (r.ok) {
+          message = "";
+          closeWatch();
+          loadQueue();
+        } else {
+          watchError = (r.body && r.body.message) || "Could not stop the run.";
+          renderWatch();
+        }
+      });
+    });
+  }
+
+  function pollWatch() {
+    if (!watchCard) return;
+    if (!watchCard.runId) {
+      watchError = "";
+      renderWatch();
+      return;
+    }
+    request("api/live?runId=" + encodeURIComponent(watchCard.runId)).then(function (r) {
+      if (!watchCard) return;
+      if (r.ok && r.body && r.body.status === "ok") {
+        watchData = r.body;
+        watchError = "";
+      } else {
+        watchError = (r.body && r.body.message) || "Could not read live output.";
+      }
+      renderWatch();
+    });
+  }
+
+  function openWatch(card, triggerEl) {
+    watchCard = card;
+    watchData = null;
+    watchError = "";
+    watchStopping = false;
+    watchFocus = triggerEl || document.activeElement;
+    watchDrawer.classList.add("on");
+    watchScrim.classList.add("on");
+    watchDrawer.setAttribute("aria-hidden", "false");
+    watchClose.focus();
+    renderWatch();
+    pollWatch();
+    clearInterval(watchTimer);
+    watchTimer = setInterval(pollWatch, 2500);
+  }
+
+  function closeWatch() {
+    watchCard = null;
+    clearInterval(watchTimer);
+    watchTimer = null;
+    watchDrawer.classList.remove("on");
+    watchScrim.classList.remove("on");
+    watchDrawer.setAttribute("aria-hidden", "true");
+    if (watchFocus && typeof watchFocus.focus === "function") watchFocus.focus();
+    watchFocus = null;
+  }
+
+  if (watchClose) watchClose.addEventListener("click", closeWatch);
+  if (watchScrim) watchScrim.addEventListener("click", closeWatch);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && watchDrawer && watchDrawer.classList.contains("on")) closeWatch();
+  });
 
   function start(action, token) {
     message = "";
