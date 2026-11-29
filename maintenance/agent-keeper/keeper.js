@@ -96,9 +96,13 @@
   }
 
   function nextCard(q) {
-    var ready = q.ready, first = ready.filter(function (c) { return c.shaped; })[0];
-    var html = '<div class="a-card list"><div class="a-card__head"><h2 class="a-card__title">Next up <span class="a-muted small">· ' + ready.length + ' ready</span></h2><span class="a-muted small">order of Ready for agents</span></div><div class="list__body">';
-    if (!ready.length) html += '<p class="a-hint">Nothing is waiting in Ready for agents.</p>';
+    var verify = q.verify || [], ready = q.ready, first = ready.filter(function (c) { return c.shaped; })[0];
+    var counts = ready.length + " ready" + (verify.length ? " · " + verify.length + " PR open" : "");
+    var html = '<div class="a-card list"><div class="a-card__head"><h2 class="a-card__title">Next up <span class="a-muted small">· ' + counts + '</span></h2><span class="a-muted small">order of Ready for agents</span></div><div class="list__body">';
+    if (!ready.length && !verify.length) html += '<p class="a-hint">Nothing is waiting in Ready for agents.</p>';
+    verify.forEach(function (c) {
+      html += '<div class="row"><span class="num">PR</span><div><div class="row__t">' + issue(c) + '</div><div class="row__s">' + esc(c.short) + (c.pr ? " · PR " + link(c.pr.url, "#" + c.pr.number) : "") + '</div></div><div class="row__r"><span class="a-pill">PR open</span></div></div>';
+    });
     ready.forEach(function (c, i) {
       html += '<div class="row"><span class="num">' + (c.shaped ? i + 1 : "!") + '</span><div><div class="row__t">' + issue(c) + '</div><div class="row__s">' + esc(c.short) + (c.shaped ? "" : ' · no "Done when"') + '</div></div><div class="row__r">' +
         (!c.shaped ? '<span class="a-pill a-pill--warning">goes to Inbox</span>' : c === first ? '<span class="a-pill">next</span>' : "queued") + "</div></div>";
