@@ -398,5 +398,69 @@ class PickNowTests(ServerTests):
         manifest = json.loads((Path(__file__).resolve().parent / "automaton.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["application"]["openPaths"], ["/api/pick-now"])
 
+
+class WatchLiveAndStopTests(ServerTests):
+    def get(self, path):
+        try:
+            with urlopen(self.url + path) as r:
+                return r.status, json.loads(r.read())
+        except HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_mask_secrets_masks_github_tokens_and_app_secrets(self):
+        raw = "token ghp_1234567890abcdef and gho_abcdefghij1234 and ghs_9876543210fedcba Authorization: Bearer my-secret-jwt-value and my-app-secret-val"
+        masked = keeper.mask_secrets(raw, ("my-app-secret-val",))
+        self.assertNotIn("ghp_1234567890abcdef", masked)
+        self.assertNotIn("gho_abcdefghij1234", masked)
+        self.assertNotIn("ghs_9876543210fedcba", masked)
+        self.assertNotIn("my-secret-jwt-value", masked)
+        self.assertNotIn("my-app-secret-val", masked)
+        self.assertIn("Authorization: Bearer ***", masked)
+
+    def test_build_live_request_validates_run_id(self):
+        settings = keeper.Settings({"AGENT_MACHINE_ID": "11111111-2222-3333-4444-555555555555", "AGENT_REPO": "rzvdaniel/automaton"})
+        req = keeper.build_live_request(settings, "46161022811")
+        self.assertIn("AK_RUN_ID=46161022811", req["script"])
+        for bad in ("", "../etc/passwd", "123;rm -rf /", "abc"):
+            with self.assertRaises(ValueError):
+                keeper.build_live_request(settings, bad)
+
+    def test_parse_live_output_parses_meta_and_masks_both(self):
+        raw = "---META---\n{\"step\": \"test\", \"filesChanged\": 4, \"note\": \"ghp_secret1234567890\"}\n---LOG---\n" + "\n".join(
+            [f"12:00:{i % 60:02d} line {i} ghs_tokentoken12345" for i in range(250)]
+        )
+        parsed = keeper.parse_live_output(raw, ("extra-secret-value",))
+        self.assertEqual(parsed["meta"]["step"], "test")
+        self.assertEqual(parsed["meta"]["filesChanged"], 4)
+        self.assertEqual(parsed["meta"]["note"], "***")
+        self.assertEqual(len(parsed["lines"]), 200)
+        self.assertTrue(all("ghs_tokentoken12345" not in line for line in parsed["lines"]))
+
+    def test_live_endpoint_reads_and_masks(self):
+        self.app.settings.gh_token = "ghp_configuredsecret999"
+        Fake.reply = (200, {"exitCode": 0, "timedOut": False, "output": "---META---\n{\"step\":\"edit\"}\n---LOG---\n12:00:01 $ git status\n12:00:02 leaked ghp_configuredsecret999\n", "error": ""})
+        code, body = self.get("/api/live?runId=46161022811")
+        self.assertEqual(code, 200)
+        self.assertEqual(body["meta"]["step"], "edit")
+        self.assertEqual(len(body["lines"]), 2)
+        self.assertNotIn("ghp_configuredsecret999", body["lines"][1])
+        self.assertEqual(self.get("/api/live?runId=bad")[0], 400)
+
+    def test_stop_requires_admin_and_cancels_run(self):
+        self.assertEqual(self.post("/api/stop", {"repo": "rzvdaniel/automaton", "number": 1855, "runId": 99})[0], 403)
+        self.assertEqual(self.post("/api/stop", {"repo": "rzvdaniel/automaton"}, {"X-Automaton-Viewer-Role": "administrator"})[0], 400)
+        self.app.settings.gh_token = "x" * 20
+        called = []
+        original = main.board.stop_run
+        main.board.stop_run = lambda gh, config, repo, num, run_id: called.append((repo, num, run_id)) or "Stopped."
+        self.app.api = object()
+        try:
+            code, body = self.post("/api/stop", {"repo": "rzvdaniel/automaton", "number": 1855, "runId": 99},
+                                   {"X-Automaton-Viewer-Role": "administrator"})
+        finally:
+            main.board.stop_run = original
+        self.assertEqual((code, body["status"], called), (200, "ok", [("rzvdaniel/automaton", 1855, 99)]))
+
+
 if __name__ == "__main__":
     unittest.main()

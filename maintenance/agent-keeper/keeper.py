@@ -34,6 +34,16 @@ AGENT_ROLES = (
 AGENT_ROLE_KEYS = tuple(k for pair in AGENT_ROLES for k in pair)
 CLAUDE_ALIASES = ("sonnet", "opus", "haiku")
 MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$")
+RUN_ID = re.compile(r"^[0-9]{1,20}$")
+LIVE_TIMEOUT = 15
+SECRET_PATTERNS = (
+    re.compile(r"\b(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9_]{10,}\b"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{10,}\b"),
+    re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{10,}\b"),
+    re.compile(r"\bAIza[A-Za-z0-9_\-]{20,}\b"),
+    re.compile(r"(?i)(Authorization\s*:\s*Bearer\s+)[^\s\"']+"),
+    re.compile(r"(?i)(\b(?:token|secret|password|api[_-]?key)\s*[=:]\s*[\"']?)[A-Za-z0-9_\-\.]{16,}"),
+)
 
 
 class ConfigError(ValueError):
@@ -160,6 +170,79 @@ def scrub(text: str, token: str | None) -> str:
     if token:
         text = text.replace(token, "***")
     return text[-OUTPUT_LIMIT:]
+
+
+def mask_secrets(text: str, extra: tuple[str, ...] = ()) -> str:
+    """Mask known token formats and any configured secret values before text leaves the server."""
+    out = text or ""
+    for secret in extra:
+        if secret and len(secret) >= 6:
+            out = out.replace(secret, "***")
+    for pattern in SECRET_PATTERNS:
+        if pattern.groups:
+            out = pattern.sub(r"\1***", out)
+        else:
+            out = pattern.sub("***", out)
+    return out
+
+
+def _mask_value(value, extra: tuple[str, ...]):
+    if isinstance(value, str):
+        return mask_secrets(value, extra)
+    if isinstance(value, list):
+        return [_mask_value(item, extra) for item in value]
+    if isinstance(value, dict):
+        return {k: _mask_value(v, extra) for k, v in value.items()}
+    return value
+
+
+def build_live_request(settings: Settings, run_id: str) -> dict:
+    """Host-exec body to read live metadata and the last 200 log lines of an active run."""
+    run_id = str(run_id or "").strip()
+    if not RUN_ID.match(run_id):
+        raise ValueError("Run id must be digits only.")
+    with open(os.path.join(HERE, "scripts", "live.sh"), encoding="utf-8") as handle:
+        script = handle.read()
+    header = f"AK_USER={shlex.quote(settings.user)}\nAK_RUN_ID={shlex.quote(run_id)}\n"
+    return {"script": header + script, "stdin": None, "timeoutSeconds": LIVE_TIMEOUT}
+
+
+def parse_live_output(output: str, extra_secrets: tuple[str, ...] = ()) -> dict:
+    """Parse ---META--- and ---LOG--- sections from live.sh and mask all secrets."""
+    text = output or ""
+    meta_raw, log_raw = "", ""
+    if "---META---" in text and "---LOG---" in text:
+        after_meta = text.split("---META---", 1)[1]
+        meta_raw, log_raw = after_meta.split("---LOG---", 1)
+    else:
+        log_raw = text
+    meta = {}
+    meta_raw = meta_raw.strip()
+    if meta_raw:
+        try:
+            parsed = json.loads(meta_raw)
+            if isinstance(parsed, dict):
+                meta = _mask_value(parsed, extra_secrets)
+        except ValueError:
+            meta = {}
+    lines = [mask_secrets(line, extra_secrets) for line in log_raw.lstrip("\n").splitlines()[-200:]]
+    return {"meta": meta, "lines": lines}
+
+
+def read_live(settings: Settings, run_id: str, viewer_token: str | None, opener=None) -> tuple[str, dict | None, str | None]:
+    """Read live run metadata and log lines through runner:host-exec."""
+    try:
+        body = build_live_request(settings, run_id)
+    except ValueError as error:
+        return "invalid", None, str(error)
+    status, data, message = host_exec(settings, body, viewer_token, LIVE_TIMEOUT + 30, opener=opener)
+    if status != "ok" or not isinstance(data, dict):
+        return status, None, message
+    if data.get("exitCode") != 0:
+        return "error", None, mask_secrets((data.get("error") or data.get("output") or "Could not read live output.").strip(),
+                                           (settings.gh_token, settings.api_key))
+    extra = tuple(s for s in (settings.gh_token, settings.api_key) if s)
+    return "ok", parse_live_output(data.get("output") or "", extra), None
 
 
 def parse_status(output: str) -> dict:

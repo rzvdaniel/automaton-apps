@@ -455,6 +455,44 @@ def start(gh: GitHub, config: Config, board: dict, card: dict, branch: str = "")
         pass  # the label already started the run; the board is only a view
 
 
+def stop_run(gh: GitHub, config: Config, repo: str, number: int, run_id: int | None = None) -> str:
+    """Cancel an active agent workflow run, remove agent:go, move the card back to Ready for agents and comment on it."""
+    board = load_board(gh, config)
+    card = next((c for c in board["cards"] if c["repo"] == repo and c["number"] == number), None)
+    if not card or card["short"] not in config.repos:
+        raise BoardError("That card is not on the board.")
+    if not run_id:
+        try:
+            listing = gh.get(f"/repos/{config.full(HOME_REPO)}/actions/workflows/agent-issue.yml/runs?per_page=10") or {}
+            active = [r for r in (listing.get("workflow_runs") or []) if r.get("status") != "completed" and r.get("id")]
+            matched = next((r for r in active if f"#{number}" in (r.get("display_title") or "")), active[0] if active else None)
+            if matched:
+                run_id = matched["id"]
+        except BoardError:
+            pass
+    if run_id:
+        try:
+            gh.request("POST", f"/repos/{config.full(HOME_REPO)}/actions/runs/{run_id}/cancel")
+        except BoardError as error:
+            if "HTTP 409" not in str(error):  # already completed
+                raise
+    if "agent:go" in card["labels"]:
+        try:
+            gh.request("DELETE", f"/repos/{repo}/issues/{number}/labels/agent:go")
+            card["labels"].remove("agent:go")
+        except BoardError as error:
+            if "HTTP 404" not in str(error):
+                raise
+    if card["status"] != READY:
+        move(gh, board, card, READY)
+    note = f"Run stopped from Agent Keeper (run {run_id}); moved back to {READY}." if run_id else f"Run stopped from Agent Keeper; moved back to {READY}."
+    try:
+        gh.request("POST", f"/repos/{repo}/issues/{number}/comments", {"body": note})
+    except BoardError:
+        pass
+    return f"Stopped run and moved {card['short']}#{number} back to {READY}."
+
+
 def retry(gh: GitHub, config: Config, repo: str, number: int) -> str:
     """Run again: removes agent:failed and starts the card when a slot is free; otherwise it waits in Ready for its turn."""
     board = load_board(gh, config)
@@ -609,10 +647,16 @@ def snapshot(gh: GitHub, config: Config, now: float | None = None) -> dict:
         for run in listing.get("workflow_runs") or []:
             started = _ts(run.get("run_started_at") or run.get("created_at"))
             ended = _ts(run.get("updated_at"))
-            runs.append({"title": run.get("display_title") or run.get("name") or "", "result": run.get("conclusion") or run.get("status") or "",
+            runs.append({"id": run.get("id"), "title": run.get("display_title") or run.get("name") or "", "result": run.get("conclusion") or run.get("status") or "",
                          "url": run.get("html_url") or "", "startedAt": started, "endedAt": ended if run.get("status") == "completed" else None})
     except BoardError:
         pass
+    active_runs = [r for r in runs if r["endedAt"] is None]
+
+    def match_run(card):
+        by_num = next((r for r in active_runs if f"#{card['number']}" in (r.get("title") or "")), None)
+        return by_num or (active_runs[0] if active_runs else {})
+
     midnight = datetime.fromtimestamp(now, timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     failed = []
     for card in mine:
@@ -621,14 +665,19 @@ def snapshot(gh: GitHub, config: Config, now: float | None = None) -> dict:
             failed.append(brief(card, reason=(comment.get("body") or "")[:200], readUrl=comment.get("url") or card["url"],
                                 at=_ts(comment.get("createdAt"))))
     records = agent_records([c for c in board["cards"] if c["short"] in config.repos])
+    running_cards = []
+    for c in mine:
+        if (c["repo"], c["number"]) in taken:
+            r = match_run(c)
+            running_cards.append(brief(c, status=c["status"], started=_ts(r.get("startedAt")),
+                                       runId=r.get("id"), runUrl=r.get("url") or ""))
     return {
         "records": records[:40],
         "tools": tool_summary(records[:40]),
         "usage": tool_usage(records, now),
         "agent": {"tool": config.agent_cli or "claude", "model": config.agent_model},
         "now": now,
-        "running": [brief(c, status=c["status"], started=_ts(next((r for r in runs if r["endedAt"] is None), {}).get("startedAt")))
-                    for c in mine if (c["repo"], c["number"]) in taken],
+        "running": running_cards,
         "failed": failed,
         "ready": [brief(c, shaped=shaped(c)) for c in mine if c["status"] == READY and "agent:failed" not in c["labels"]],
         "runs": runs,

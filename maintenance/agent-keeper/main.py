@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import keeper
 
@@ -150,6 +150,29 @@ class Keeper:
         log(f"run again {repo}#{number}")
         return 200, {"status": "ok", "message": message}
 
+    def stop_run(self, repo: str, number, run_id=None) -> tuple[int, dict]:
+        if not isinstance(number, int) or not isinstance(repo, str):
+            return 400, {"status": "invalid", "message": "Say which card."}
+        if run_id is not None and (not isinstance(run_id, int) or run_id <= 0):
+            return 400, {"status": "invalid", "message": "Run id must be a positive integer."}
+        try:
+            config = self.config()
+            message = board.stop_run(self.api or board.GitHub(config.token), config, repo, number, run_id)
+        except board.BoardError as error:
+            return 400, {"status": "invalid", "message": str(error)}
+        with self.lock:
+            self.cache.pop("queue", None)
+        log(f"stop run {repo}#{number}")
+        return 200, {"status": "ok", "message": message}
+
+    def live(self, run_id: str, viewer: str | None) -> tuple[int, dict]:
+        if self.settings.missing():
+            return 400, {"status": "invalid", "message": self.settings.missing()}
+        status, data, message = keeper.read_live(self.settings, run_id, viewer)
+        if status != "ok" or data is None:
+            return CODES.get(status, 502), {"status": status, "message": message or "Could not read live output."}
+        return 200, {"status": "ok", **data}
+
     def new_pick_token(self) -> str:
         """Makes the token for pick-now, keeps only its hash and returns the token once. A new one replaces the old."""
         token = secrets.token_urlsafe(32)
@@ -283,6 +306,11 @@ def make_handler(app: Keeper):
                     return self.json(403, {"status": "forbidden", "message": "Only a system administrator can run a card again."})
                 body = body if isinstance(body, dict) else {}
                 return self.json(*app.run_again(body.get("repo"), body.get("number")))
+            if path == "/api/stop":  # cancels the workflow run and moves the card back to Ready
+                if not self.admin():
+                    return self.json(403, {"status": "forbidden", "message": "Only a system administrator can stop a run."})
+                body = body if isinstance(body, dict) else {}
+                return self.json(*app.stop_run(body.get("repo"), body.get("number"), body.get("runId")))
             if not path.startswith("/api/run/"):
                 return self.json(404, {"error": "Not found"})
             token = body.get("token") if isinstance(body, dict) and isinstance(body.get("token"), str) else None
@@ -290,11 +318,16 @@ def make_handler(app: Keeper):
             self.json(code, payload)
 
         def do_GET(self):  # noqa: N802
-            path = urlsplit(self.path).path
+            parsed_url = urlsplit(self.path)
+            path = parsed_url.path
             if path == "/health":
                 return self.send_body(200, b"ok", "text/plain")
             if path == "/api/queue":
                 return self.json(200, app.queue())
+            if path == "/api/live":
+                run_id = (parse_qs(parsed_url.query).get("runId") or [""])[0]
+                code, payload = app.live(run_id, self.headers.get("X-Automaton-Viewer-Token"))
+                return self.json(code, payload)
             if path == "/api/token":
                 return self.json(200, {"problem": app.token_problem()})
             if path == "/api/latest":
