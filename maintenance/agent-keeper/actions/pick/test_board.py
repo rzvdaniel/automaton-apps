@@ -40,9 +40,9 @@ class Fake:
         if "updateProjectV2ItemFieldValue" in query:
             self.calls.append(("move", variables["i"], variables["o"]))
             return {}
-        return {"repositoryOwner": {"projectV2": {"id": "P", "field": {"id": "F", "options": [{"id": "o-" + n, "name": n} for n in ("Inbox", "Ready for agents", "Running", "Verify")]},
+        return {"repositoryOwner": {"projectV2": {"id": "P", "field": {"id": "F", "options": [{"id": "o-" + n, "name": n} for n in ("Inbox", "Ready for agents", "Running", "Verify", "Done")]},
                 "items": {"nodes": [{"id": c["item"], "status": {"name": c["status"]}, "content": {
-                    "number": c["number"], "title": c["title"], "state": "OPEN", "body": c["body"], "url": c["url"], "repository": {"nameWithOwner": c["repo"]},
+                    "number": c["number"], "title": c["title"], "state": "OPEN" if c.get("open", True) else "CLOSED", "body": c["body"], "url": c["url"], "repository": {"nameWithOwner": c["repo"]},
                     "labels": {"nodes": [{"name": n} for n in c["labels"]]}, "comments": {"nodes": c["comments"]},
                     "closedByPullRequestsReferences": {"nodes": c["prs"]}, "timelineItems": {"nodes": []},
                     "labelEvents": {"nodes": c.get("events", [])}}} for c in self.cards]}}}}
@@ -437,6 +437,48 @@ class NeedsChangesTests(unittest.TestCase):
         self.assertIn(("move", "I2", "o-Inbox"), gh.calls)
         self.assertTrue(any(c[0] == "POST" and "/labels" in c[1] and c[2] == {"labels": ["agent:human-review"]} for c in gh.calls))
         self.assertTrue(any(c[0] == "POST" and "/comments" in c[1] and "2 fix rounds" in c[2]["body"] for c in gh.calls))
+
+
+class VerifySyncTests(unittest.TestCase):
+    def test_merged_pr_moves_verify_to_done(self):
+        c1 = card(10, status="Verify", prs=[{"number": 100, "state": "MERGED"}])
+        c2 = card(11, status="Verify", prs=[{"number": 101, "state": "MERGED"}])
+        c2["open"] = False
+        gh = Fake([c1, c2], runners={"runners": []})
+        out = board.pick_up(gh, cfg())
+        self.assertIn(("move", "I10", "o-Done"), gh.calls)
+        self.assertIn(("move", "I11", "o-Done"), gh.calls)
+        self.assertIn("rzvdaniel/automaton#10 to Done", out["moved"])
+        self.assertIn("rzvdaniel/automaton#11 to Done", out["moved"])
+
+    def test_closed_unmerged_pr_moves_verify_to_ready(self):
+        c1 = card(20, status="Verify", prs=[{"number": 200, "state": "CLOSED"}])
+        gh = Fake([c1], runners={"runners": []})
+        out = board.pick_up(gh, cfg())
+        self.assertIn(("move", "I20", "o-Ready for agents"), gh.calls)
+        self.assertIn("rzvdaniel/automaton#20 to Ready for agents", out["moved"])
+
+    def test_open_pr_stays_in_verify(self):
+        c1 = card(30, status="Verify", prs=[{"number": 300, "state": "CLOSED"}, {"number": 301, "state": "OPEN"}])
+        gh = Fake([c1], runners={"runners": []})
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["moved"], [])
+        self.assertFalse([c for c in gh.calls if c[0] == "move"])
+
+    def test_closed_issue_with_closed_unmerged_pr_stays_in_verify(self):
+        c1 = card(40, status="Verify", prs=[{"number": 400, "state": "CLOSED"}])
+        c1["open"] = False
+        gh = Fake([c1], runners={"runners": []})
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["moved"], [])
+        self.assertFalse([c for c in gh.calls if c[0] == "move"])
+
+    def test_snapshot_includes_verify_cards(self):
+        c1 = card(50, status="Verify", prs=[{"number": 500, "url": "https://github.com/rzvdaniel/automaton/pull/500", "state": "OPEN"}])
+        gh = Fake([c1, card(51, status="Ready for agents")])
+        snap = board.snapshot(gh, cfg(), now=1700000000)
+        self.assertEqual([c["number"] for c in snap["verify"]], [50])
+        self.assertEqual(snap["verify"][0]["pr"]["number"], 500)
 
 
 if __name__ == "__main__":

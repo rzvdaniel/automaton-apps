@@ -14,7 +14,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 API = "https://api.github.com"
 USER_AGENT = "Automaton-Agent-Keeper/1.0"
-READY, RUNNING, REVIEW, INBOX = "Ready for agents", "Running", "Verify", "Inbox"
+READY, RUNNING, REVIEW, DONE, INBOX = "Ready for agents", "Running", "Verify", "Done", "Inbox"
 DEFAULT_REPOS = "automaton automaton-apps automaton-monster"
 DEFAULT_BOARD = "rzvdaniel/17"
 HOME_REPO = "automaton"  # agent-issue.yml and the runner live here; agent:go starts a run only here
@@ -344,7 +344,7 @@ def blocker_done(gh: GitHub, board: dict, blocker: dict, repo: str):
     name = (blocker.get("repository") or {}).get("full_name") or repo
     on_board = next((c for c in board["cards"] if c["repo"] == name and c["number"] == blocker["number"]), None)
     prs = list(on_board["prs"]) if on_board else []
-    if on_board and on_board["status"] in (REVIEW, "Done"):
+    if on_board and on_board["status"] in (REVIEW, DONE):
         return max((p["number"] for p in prs if p.get("state") == "MERGED"), default=0)
     if not on_board:
         try:
@@ -475,8 +475,31 @@ def retry(gh: GitHub, config: Config, repo: str, number: int) -> str:
     return "Started."
 
 
+def sync_verify(gh: GitHub, board: dict, config: Config) -> list:
+    """Cards in Verify whose linked PR merged move to Done; open cards whose linked PRs all closed unmerged move back to Ready for agents."""
+    moved = []
+    for card in board["cards"]:
+        if card["status"] != REVIEW or card["short"] not in config.repos:
+            continue
+        prs = run_prs(card)
+        if not prs:
+            continue
+        if any(p.get("state") == "MERGED" for p in prs):
+            target = DONE
+        elif card["open"] and all(p.get("state") == "CLOSED" for p in prs):
+            target = READY
+        else:
+            continue
+        try:
+            move(gh, board, card, target)
+            moved.append(f"{card['repo']}#{card['number']} to {target}")
+        except BoardError:
+            continue
+    return moved
+
+
 def pick_up(gh: GitHub, config: Config, runner_ok=None) -> dict:
-    """One pass: card whose run opened a pull request -> Verify; shape check -> Inbox; then start the top Ready card if a slot is free."""
+    """One pass: card whose run opened a pull request -> Verify; Verify with merged PR -> Done or closed unmerged -> Ready; shape check -> Inbox; then start the top Ready card if a slot is free."""
     result = {"picked": "", "message": "", "moved": []}
     runner_ok = runner_ok or runner_registered
     board = load_board(gh, config)
@@ -499,6 +522,7 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None) -> dict:
                 result["moved"].append(f"{card['repo']}#{card['number']} to {REVIEW}")
             except BoardError as error:
                 result["message"] = str(error)
+    result["moved"] += sync_verify(gh, board, config)
     result["moved"] += queue_unblocked(gh, board, config)
     if not runner_ok(gh, config):
         result["message"] = "The runner is not set up yet; nothing picked."
@@ -630,6 +654,7 @@ def snapshot(gh: GitHub, config: Config, now: float | None = None) -> dict:
         "running": [brief(c, status=c["status"], started=_ts(next((r for r in runs if r["endedAt"] is None), {}).get("startedAt")))
                     for c in mine if (c["repo"], c["number"]) in taken],
         "failed": failed,
+        "verify": [brief(c) for c in mine if c["status"] == REVIEW],
         "ready": [brief(c, shaped=shaped(c)) for c in mine if c["status"] == READY and "agent:failed" not in c["labels"]],
         "runs": runs,
         "doneToday": sum(1 for r in runs if r["result"] == "success" and (r["endedAt"] or 0) >= midnight),
