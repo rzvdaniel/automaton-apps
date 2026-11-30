@@ -265,6 +265,8 @@ class PickTests(unittest.TestCase):
         env = {"AGENT_GH_TOKEN": "t"}
         c = Config.from_env({**env, "AGENT_POOL": "claude:sonnet:opus muse:muse-spark-1.3:muse-spark-1.3"})
         self.assertEqual(c.pool[1], board.Agent("muse", "muse-spark-1.3", "muse-spark-1.3"))
+        owner = Config.from_env({**env, "AGENT_POOL": "claude:sonnet:opus muse:muse-spark-1.3-contributor:muse-wonder-1.0"})
+        self.assertEqual(owner.pool[1], board.Agent("muse", "muse-spark-1.3-contributor", "muse-wonder-1.0"))
         for bad in ("muse:sonnet:opus", "muse:gemini-4:muse-spark-1.3", "muse:muse-spark-1.3:x", "muse:muse-a:muse-b muse:muse-a:muse-b"):
             with self.assertRaises(board.BoardError, msg=bad):
                 Config.from_env({**env, "AGENT_POOL": bad})

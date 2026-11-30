@@ -77,6 +77,8 @@ The runner's state on the page comes from the machine's runner service. GitHub's
 
 ## Muse Code (`muse`)
 
+A Muse model id ending in `-contributor` (`muse-spark-1.3-contributor`, `muse-spark-1.2-contributor`) runs with contributor mode on, which is cheaper but shares the content with Meta, so use it only for public repositories; the owner's pool is `claude:sonnet:opus muse:muse-spark-1.3-contributor:muse-wonder-1.0` (reviews on the strong model, never contributor).
+
 Installing Muse Code and signing in are owner steps, on the machine as the runner user (`AGENT_RUNNER_USER`): install it with Meta's installer (it puts `~/.local/bin/muse`), then run `muse login`. Everything else is Set up: when `AGENT_POOL` has `muse`, it writes and loads `/etc/apparmor.d/muse`, which Ubuntu 24.04 needs because it blocks the user namespace Muse's shell sandbox uses ("bubblewrap loopback setup not permitted"). Set up says if Muse Code is not installed yet, and runs again safely. The page lists Muse Code under Agent tools once `muse --version` answers.
 
 ## Watch a run live and stop it
