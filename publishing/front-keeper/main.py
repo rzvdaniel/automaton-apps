@@ -43,6 +43,7 @@ class App:
         self.base = store.safe_url(base).rstrip("/")
         self.fetch = fetch or self.fetch_http
         self.lock = threading.Lock()
+        self.refresh = threading.Lock()  # one reader of the server at a time
         self.cached: tuple[float, list[dict]] | None = None
 
     def config(self) -> dict:
@@ -61,6 +62,13 @@ class App:
                 return self.cached[1]
         if not self.base:
             raise LookupError("API_BASE_URL is not set")
+        with self.refresh:
+            with self.lock:
+                if self.cached and self.now() - self.cached[0] < CACHE_SECONDS:
+                    return self.cached[1]
+            return self.reload()
+
+    def reload(self) -> list[dict]:
         try:
             rows = self.fetch(f"{self.base}/api/public/marketplace/apps?take={TAKE}")
         except (URLError, OSError, ValueError):

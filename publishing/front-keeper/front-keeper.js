@@ -44,7 +44,8 @@
 
   async function start() {
     AutomatonUI.bindThemeToggle();
-    const config = await (await fetch('api/config')).json();
+    let config;
+    try { config = await (await fetch('api/config')).json(); } catch (e) { main.innerHTML = '<p class="a-note a-note--warning">The page could not be loaded. Try again in a moment.</p>'; return; }
     document.title = config.title;
     document.getElementById('title').textContent = config.title;
     document.getElementById('intro').textContent = config.intro;
