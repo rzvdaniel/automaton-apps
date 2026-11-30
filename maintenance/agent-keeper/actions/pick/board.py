@@ -145,7 +145,7 @@ def pool_from_env(env) -> tuple:
     return pool, f"Migrated from {', '.join(old)} to AGENT_POOL={cli}:{model}:{strong}. Set AGENT_POOL in this app's Settings and remove the old settings."
 
 
-_LIMIT_WORDS = re.compile(r"usage limit|hit your limit|reached your .{0,30}limit|out of (extra )?usage", re.I)
+_LIMIT_WORDS = re.compile(r"usage limit|(5-hour|weekly|session) limit reached|hit your limit|reached your .{0,30}limit|out of (extra )?usage", re.I)
 _LIMIT_EPOCH = re.compile(r"usage limit reached\|(\d{9,11})", re.I)
 _LIMIT_CLOCK = re.compile(r"resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", re.I)
 
