@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import keeper
 
@@ -186,6 +186,33 @@ class Keeper:
         log(f"pick-now: {result.get('picked') or 'nothing picked'}")
         return 200, {"status": "ok", **result}
 
+    def live(self, run_id: str, viewer: str | None) -> tuple[int, dict]:
+        """One run's progress and last output lines, read from the machine and masked; the platform checks the viewer."""
+        try:
+            body = keeper.build_live_request(self.settings, run_id)
+        except ValueError as error:
+            return 400, {"status": "invalid", "message": str(error)}
+        if self.settings.missing():
+            return 400, {"status": "invalid", "message": self.settings.missing()}
+        status, data, message = keeper.host_exec(self.settings, body, viewer, 30)
+        if status != "ok" or not isinstance(data, dict):
+            return CODES.get(status, 502), {"status": status, "message": message or "The machine could not be read."}
+        secrets = (self.settings.gh_token, self.settings.api_key, viewer or "")
+        return 200, {"status": "ok", **keeper.parse_live(data.get("output") or "", secrets)}
+
+    def stop(self, repo, number, run_id) -> tuple[int, dict]:
+        if not isinstance(number, int) or isinstance(number, bool) or not isinstance(repo, str) or not isinstance(run_id, int) or isinstance(run_id, bool):
+            return 400, {"status": "invalid", "message": "Say which run."}
+        try:
+            config = self.config()
+            message = board.stop_run(self.api or board.GitHub(config.token), config, repo, number, run_id)
+        except board.BoardError as error:
+            return 400, {"status": "invalid", "message": str(error)}
+        with self.lock:
+            self.cache.pop("queue", None)
+        log(f"stop run {run_id} {repo}#{number}")
+        return 200, {"status": "ok", "message": message}
+
     def verify_now(self) -> tuple[int, dict]:
         try:
             config = self.config()
@@ -298,6 +325,11 @@ def make_handler(app: Keeper):
                     return self.json(403, {"status": "forbidden", "message": "Only a system administrator can run a card again."})
                 body = body if isinstance(body, dict) else {}
                 return self.json(*app.run_again(body.get("repo"), body.get("number")))
+            if path == "/api/stop":  # the GitHub token acts here, so the platform's administrator role is required
+                if not self.admin():
+                    return self.json(403, {"status": "forbidden", "message": "Only a system administrator can stop a run."})
+                body = body if isinstance(body, dict) else {}
+                return self.json(*app.stop(body.get("repo"), body.get("number"), body.get("run")))
             if path == "/api/verify":
                 if not self.admin():
                     return self.json(403, {"status": "forbidden", "message": "Only a system administrator can start verification."})
@@ -314,6 +346,11 @@ def make_handler(app: Keeper):
                 return self.send_body(200, b"ok", "text/plain")
             if path == "/api/queue":
                 return self.json(200, app.queue())
+            if path == "/api/live":  # the output of a run: administrators only
+                if not self.admin():
+                    return self.json(403, {"status": "forbidden", "message": "Only a system administrator can watch a run."})
+                run = (parse_qs(urlsplit(self.path).query).get("run") or [""])[0]
+                return self.json(*app.live(run, self.headers.get("X-Automaton-Viewer-Token")))
             if path == "/api/token":
                 return self.json(200, {"problem": app.token_problem()})
             if path == "/api/latest":

@@ -427,6 +427,29 @@ details[open] summary{margin-bottom:12px}
 @media (max-width:1000px){.strip{grid-template-columns:1fr 1fr}.strip .run{grid-column:1/-1;order:-1}.cols{grid-template-columns:1fr}.list{min-height:320px}}
 @media (max-width:860px){body{height:auto}html{height:auto}.a-page,.view{flex:none}.list__body{max-height:420px}}
 @media (max-width:640px){.strip{grid-template-columns:1fr}.a-topbar .a-header__sub{display:none}.row__r .chip{display:none}.field2,.split{grid-template-columns:1fr}}
+
+/* Watch panel: slides in from the right over the page; the list stays put */
+.rk-scrim{position:fixed;inset:0;background:rgb(23 24 28 / 40%);opacity:0;pointer-events:none;transition:opacity .2s;z-index:40}
+.rk-scrim.on{opacity:1;pointer-events:auto}
+.rk-drawer{position:fixed;top:0;bottom:0;right:0;width:min(820px,94vw);background:var(--bg);box-shadow:-8px 0 32px rgb(0 0 0 / 18%);transform:translateX(100%);transition:transform .25s ease;z-index:41;display:flex;flex-direction:column}
+.rk-drawer.on{transform:none}
+.rk-drawer__head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;border-bottom:1px solid var(--border);background:var(--surface)}
+.rk-drawer__head h2{margin:0;font-size:17px;font-weight:600}
+.rk-drawer__body{padding:16px 20px;overflow:auto;display:flex;flex-direction:column;gap:14px;flex:1;min-height:0}
+@media (prefers-reduced-motion:reduce){.rk-drawer,.rk-scrim{transition:none}}
+.wsum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.wsum .a-card{padding:12px 14px;gap:2px;display:flex;flex-direction:column}
+.wsum .k{font-size:12px;color:var(--muted)}.wsum .v{font:600 20px/1.2 var(--display);font-variant-numeric:tabular-nums}.wsum .h{font-size:12px;color:var(--muted)}
+.acts{display:flex;flex-wrap:wrap;gap:6px}
+.act{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:999px;padding:3px 10px;font-size:12px;background:var(--surface);color:var(--muted)}
+.act.on{border-color:var(--orange);color:var(--orange-ink);font-weight:600}
+.act.done{color:var(--text)}
+.log{flex:1;min-height:300px;background:#17181c;color:#e7e6e1;border-radius:10px;padding:12px 14px;font:12.5px/1.55 var(--mono);overflow:auto;white-space:pre-wrap;word-break:break-word}
+.log .t{color:#8a8b93}.log .c{color:#f5b48a}.log .ok{color:#d9d8d2}.log .w{color:#ff9a5c}.log .m{color:#8a8b93;font-style:italic}
+.loghead{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:13px;color:var(--muted)}
+.loghead label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.live{display:inline-flex;align-items:center;gap:6px}.live::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--orange);animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.3}}
 </style>
 
 <header class="a-topbar">
@@ -448,7 +471,7 @@ details[open] summary{margin-bottom:12px}
 </header>
 
 <main class="a-page">
-  <p class="mock">Design mock v7, example data. Queue fits the window: the strip says what is happening and what needs you; Next up and Recent runs fill the rest and scroll inside.</p>
+  <p class="mock">Design mock v8, example data. New: Watch live on Running now opens the agent's live output from the right. Queue fits the window: the strip says what is happening and what needs you; Next up and Recent runs fill the rest and scroll inside.</p>
 
   <!-- QUEUE -->
   <section class="view" id="v-queue" aria-label="Queue">
@@ -463,8 +486,9 @@ details[open] summary{margin-bottom:12px}
       <div class="a-card run">
         <div class="a-card__head"><h2 class="a-card__title">Running now</h2><span class="a-pill a-pill--running">24 min</span></div>
         <a class="run__title" href="#queue">#1855 The implementer proves Done when before merge; release verification only confirms</a>
-        <div class="meta"><span class="chip chip--gemini">agy · gemini-4-hydrogen-high</span><span>automaton · PR <a href="#queue">#1871</a> opened, checks running</span></div>
-        <ol class="steps" aria-label="Run steps"><li class="done">Picked</li><li class="done">Implement</li><li class="done">Pull request</li><li class="on">Reviews · claude</li><li>Merge gate</li></ol>
+        <div class="meta"><span class="chip chip--gemini">agy · gemini-4-neon-low</span><span>automaton · running tests on the branch</span></div>
+        <ol class="steps" aria-label="Run steps"><li class="done">Picked</li><li class="on">Implement</li><li>Pull request</li><li>Reviews · gemini</li><li>Merge gate</li></ol>
+        <div class="btns"><button class="a-btn a-btn--primary" type="button" id="watch">Watch live</button><a class="a-btn" href="#queue">Run on GitHub</a></div>
       </div>
 
       <div class="a-card a-card--warn">
@@ -638,5 +662,60 @@ details[open] summary{margin-bottom:12px}
   agents(2);
   window.addEventListener('hashchange',show); show();
   document.getElementById('theme').addEventListener('click',function(){var r=document.documentElement,d=r.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');r.dataset.theme=d==='dark'?'light':'dark';});
+})();
+</script>
+
+<div class="rk-scrim" id="scrim"></div>
+<aside class="rk-drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dtitle" aria-hidden="true">
+  <div class="rk-drawer__head"><h2 id="dtitle">#1855 The implementer proves Done when before merge</h2><button type="button" class="a-btn a-btn--icon" id="dclose" aria-label="Close">✕</button></div>
+  <div class="rk-drawer__body">
+    <div class="wsum">
+      <div class="a-card"><span class="k">Tool</span><span class="v">Gemini</span><span class="h">agy · neon-low</span></div>
+      <div class="a-card"><span class="k">Running for</span><span class="v" id="elapsed">24 min</span><span class="h">limit 100 min</span></div>
+      <div class="a-card"><span class="k">Files changed</span><span class="v">4</span><span class="h">+118 / −12</span></div>
+      <div class="a-card"><span class="k">Test runs</span><span class="v">2</span><span class="h">1 passed, 1 running</span></div>
+    </div>
+    <div class="acts" aria-label="What the agent has done">
+      <span class="act done">read the issue</span><span class="act done">claimed branch</span><span class="act done">edited 4 files</span><span class="act on">running tests</span><span class="act">pull request</span><span class="act">reviews</span>
+    </div>
+    <div class="loghead"><span class="live">Live output · runner-01 · secrets masked</span><label><input type="checkbox" id="follow" checked> Follow</label></div>
+    <div class="log" id="log" role="log" aria-live="off"></div>
+    <div class="card-end" style="padding-top:0"><span class="a-muted small">Stop cancels the run and moves the card back to Ready for agents with a comment.</span><button class="a-btn a-btn--danger" type="button">Stop run</button></div>
+  </div>
+</aside>
+<script>
+(function(){
+  var lines=[
+    ['m','agent-run: tool agy, model gemini-4-neon-low, issue #1855'],
+    ['t','gh issue view 1855 --json body,title'],
+    ['ok','Read issue #1855: proof per Done when item; verification only confirms.'],
+    ['t','git switch -c agent/1855-proof-before-merge'],
+    ['ok','Commented on #1855: working on branch agent/1855-proof-before-merge'],
+    ['t','rg -n "How verified" .agents/skills/automaton-implement-issue/SKILL.md'],
+    ['ok','.agents/skills/automaton-implement-issue/SKILL.md:88: **How verified**: …'],
+    ['c','edit .agents/skills/automaton-implement-issue/SKILL.md (+21 −4)'],
+    ['c','edit .agents/tools/merge-gate.py (+64 −6)'],
+    ['c','edit .agents/jobs/verify-release.md (+18 −2)'],
+    ['c','edit .agents/tools/test_merge_gate.py (+15 −0)'],
+    ['t','python3 .agents/tools/test_merge_gate.py'],
+    ['ok','Ran 31 tests in 0.42s — OK'],
+    ['t','gh workflow run tests.yml --ref agent/1855-proof-before-merge'],
+    ['ok','Started run 46161022811 on the branch; waiting for it'],
+    ['m','… waiting for CI (checks every 30 s)'],
+    ['w','merge-gate: WARN Done when item 2 has no proof line yet'],
+    ['c','edit PR description: How verified, one line per Done when item']
+  ];
+  var log=document.getElementById('log'),i=0,timer=null,mins=24;
+  function esc(x){return String(x).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
+  function add(){if(i>=lines.length){i=0;log.innerHTML+='<span class="m">— restarting the sample —</span>\n';}
+    var l=lines[i++],pre=l[0]==='t'?'$ ':'';var d=new Date();
+    log.innerHTML+='<span class="t">'+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)+':'+('0'+d.getSeconds()).slice(-2)+'</span> <span class="'+l[0]+'">'+esc(pre+l[1])+'</span>\n';
+    if(document.getElementById('follow').checked)log.scrollTop=log.scrollHeight;}
+  var dr=document.getElementById('drawer'),sc=document.getElementById('scrim'),last=null;
+  function open(){last=document.activeElement;dr.classList.add('on');sc.classList.add('on');dr.setAttribute('aria-hidden','false');document.getElementById('dclose').focus();
+    if(!timer){for(var k=0;k<8;k++)add();timer=setInterval(add,1600);}}
+  function close(){dr.classList.remove('on');sc.classList.remove('on');dr.setAttribute('aria-hidden','true');clearInterval(timer);timer=null;if(last)last.focus();}
+  document.getElementById('watch').onclick=open;document.getElementById('dclose').onclick=close;sc.onclick=close;
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&dr.classList.contains('on'))close();});
 })();
 </script>

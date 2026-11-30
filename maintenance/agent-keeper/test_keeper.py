@@ -425,5 +425,59 @@ class PickNowTests(ServerTests):
         manifest = json.loads((Path(__file__).resolve().parent / "automaton.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["application"]["openPaths"], ["/api/pick-now"])
 
+
+class LiveTests(unittest.TestCase):
+    def test_request_checks_the_run_id_and_reads_only(self):
+        body = keeper.build_live_request(settings(), "123")
+        self.assertIn("AK_RUN=123", body["script"])
+        self.assertIn("agent-runs", body["script"])
+        for bad in ("", "1;rm -rf /", "../x", None):
+            with self.assertRaises(ValueError):
+                keeper.build_live_request(settings(), bad)
+
+    def test_mask_hides_tokens_and_secret_values(self):
+        text = "git push ghp_" + "a" * 30 + " and gho_" + "b" * 20 + " Authorization: Bearer abcdefghijklmnop1 mine=SuperSecretValue1"
+        out = keeper.mask(text, ("SuperSecretValue1",))
+        for leaked in ("ghp_", "gho_", "abcdefghijklmnop1", "SuperSecretValue1"):
+            self.assertNotIn(leaked, out)
+
+    def test_parse_live_keeps_200_lines_marks_commands_and_masks(self):
+        rows = "\n".join(f"12:00:{i % 60:02d} line {i}" for i in range(250)) + "\n12:01:00 $ pytest -q\n12:01:01 ghs_" + "c" * 25
+        out = keeper.parse_live('json={"step":"implement","files":3,"added":10,"removed":2,"testsPassed":1,"testsRunning":1}\n---\n' + rows)
+        self.assertEqual((out["step"], out["files"], len(out["lines"])), ("implement", 3, 200))
+        self.assertTrue(out["lines"][-2]["cmd"])
+        self.assertNotIn("ghs_", json.dumps(out))
+
+    def test_parse_live_survives_garbage(self):
+        out = keeper.parse_live('json={nope\n---\n')
+        self.assertEqual((out["step"], out["lines"], out["found"]), (None, [], False))
+
+
+class LiveServerTests(ServerTests):
+    ADMIN = {"X-Automaton-Viewer-Role": "administrator"}
+
+    def get(self, path, headers=None):
+        h = {"X-Automaton-Viewer-Token": "viewer-jwt"}
+        h.update(headers or {})
+        try:
+            with urlopen(Request(self.url + path, headers=h)) as r:
+                return r.status, json.loads(r.read())
+        except HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_live_is_for_administrators_and_masks_the_saved_token(self):
+        self.app.settings.gh_token = "tok_" + "z" * 20
+        Fake.reply = (200, {"exitCode": 0, "output": 'json={"step":"pr"}\n---\n10:00:00 $ echo ' + self.app.settings.gh_token, "error": ""})
+        self.assertEqual(self.get("/api/live?run=5")[0], 403)
+        code, body = self.get("/api/live?run=5", self.ADMIN)
+        self.assertEqual((code, body["step"]), (200, "pr"))
+        self.assertNotIn("zzzz", json.dumps(body))
+        self.assertEqual(self.get("/api/live?run=x", self.ADMIN)[0], 400)
+
+    def test_stop_needs_an_administrator_and_valid_numbers(self):
+        self.assertEqual(self.post("/api/stop", {"repo": "a/b", "number": 1, "run": 2})[0], 403)
+        self.assertEqual(self.post("/api/stop", {"repo": "a/b", "number": "1", "run": 2}, self.ADMIN)[0], 400)
+
+
 if __name__ == "__main__":
     unittest.main()

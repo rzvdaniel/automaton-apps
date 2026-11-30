@@ -6,6 +6,7 @@
   var tabN = document.getElementById("tab-n");
   var TABS = ["queue", "machine", "setup"];
   var state = null, queue = null, latest = {}, tokenProblem = null, repoVars = null, message = "", poll = null, tab = "queue", refreshTimer = null;
+  var live = null, liveTimer = null, panel = null, opener = null, follow = true, watching = null;
   var LABELS = { setup: "Set up", status: "Refresh status", remove: "Remove", "update-tools": "Update tools" };
   var REFRESH_MS = 5 * 60 * 1000;
 
@@ -63,9 +64,11 @@
     return '<div class="a-card tile"><div class="tile__head"><span>' + label + "</span>" + pillHtml + '</div><div class="tile__value' + (cls || "") + '">' + esc(value) + "</div>" + (extra || "") + '<div class="tile__foot a-muted">' + foot + "</div></div>";
   }
 
-  function stepsFor(card) {
-    var names = ["Picked", "Implement", "Pull request", "Reviews", "Merge gate"];
-    var current = card.status === "Verify" ? 4 : card.pr ? 3 : 1;
+  var STEP_KEYS = ["picked", "implement", "pr", "review", "gate"];
+  function stepsFor(card, info) {
+    var rt = info && info.reviewTool ? " · " + info.reviewTool : "";
+    var names = ["Picked", "Implement", "Pull request", "Reviews" + rt, "Merge gate"];
+    var current = info && STEP_KEYS.indexOf(info.step) >= 0 ? STEP_KEYS.indexOf(info.step) : card.status === "Verify" ? 4 : card.pr ? 3 : 1;
     return '<ol class="steps" aria-label="Run steps">' + names.map(function (n, i) { return '<li class="' + (i < current ? "done" : i === current ? "on" : "") + '">' + esc(n) + "</li>"; }).join("") + "</ol>";
   }
 
@@ -84,7 +87,13 @@
     var html = '<div class="a-card run"><div class="a-card__head"><h2 class="a-card__title">Running now</h2>' + (c && c.started ? '<span class="a-pill a-pill--running">' + esc(mins((q.now - c.started) / 60)) + "</span>" : "") + "</div>";
     if (!c) return html + '<p class="a-hint">No agent issue is running.</p></div>';
     return html + link(c.url, ref(c) + " " + c.title, "run__title") + '<div class="meta">' + chip(a.tool, a.tool + (a.model ? " · " + a.model : "")) +
-      "<span>" + esc(c.short) + (c.pr ? " · PR " + link(c.pr.url, "#" + c.pr.number) + " opened" : " · no pull request yet") + "</span></div>" + stepsFor(c) + "</div>";
+      "<span>" + esc(c.short) + (c.pr ? " · PR " + link(c.pr.url, "#" + c.pr.number) + " opened" : " · no pull request yet") + "</span></div>" + stepsFor(c, live) + watchButtons(c) + "</div>";
+  }
+
+  function watchButtons(c) {
+    if (!state.admin || !c.runId) return "";
+    return '<div class="btns"><button class="a-btn a-btn--primary" type="button" data-watch="' + esc(c.runId) + '">Watch live</button>' +
+      (queue && queue.data && queue.data.runs && queue.data.runs[0] && queue.data.runs[0].url ? link(queue.data.runs[0].url, "Run on GitHub", "a-btn") : "") + "</div>";
   }
 
   function needsCard(q) {
@@ -334,6 +343,91 @@
     bind();
   }
 
+  function liveCards(c, info) {
+    var a = (queue && queue.data && queue.data.agent) || {}, started = info.startedAt || (c && c.started) || 0, now = Date.now() / 1000;
+    var tool = (info.tool || a.tool || "agent") + ((info.model || a.model) ? " · " + (info.model || a.model) : "");
+    var tests = info.testsPassed == null && info.testsRunning == null ? "none yet" : (info.testsPassed || 0) + " passed" + (info.testsRunning ? " · " + info.testsRunning + " running" : "");
+    var files = info.files == null ? "none yet" : info.files + (info.added != null ? " (+" + info.added + " / −" + (info.removed || 0) + ")" : "");
+    function card(k, v) { return '<div class="lv-card"><span>' + esc(k) + "</span><b>" + esc(v) + "</b></div>"; }
+    return card("Tool · model", tool) + card("Running for", started ? mins((now - started) / 60) + (info.limitMinutes ? " of " + info.limitMinutes + " min" : "") : "…") + card("Files changed", files) + card("Test runs", tests);
+  }
+
+  function liveChips(info) {
+    var i = STEP_KEYS.indexOf(info.step), testing = info.testsRunning > 0;
+    var list = [["read the issue", i >= 1], ["claimed branch", i >= 1], ["edited " + (info.files || 0) + " files", !!info.files], ["running tests", !!info.testsPassed && !testing, testing],
+                ["pull request", i >= 3, i === 2], ["reviews" + (info.reviewTool ? " · " + info.reviewTool : ""), i >= 4, i === 3]];
+    return list.map(function (x) { return '<span class="lv-chip' + (x[1] ? " done" : "") + (x[2] ? " on" : "") + '">' + esc(x[0]) + "</span>"; }).join("");
+  }
+
+  function renderPanel() {
+    if (!panel) return;
+    var c = queue && queue.ok && queue.data.running.filter(function (r) { return String(r.runId) === watching; })[0];
+    var info = live || {};
+    var out = panel.querySelector(".lv-out");
+    var keep = out ? out.scrollTop : 0;
+    var lines = (info.lines || []).map(function (l) {
+      return '<div class="lv-line' + (l.cmd ? " cmd" : "") + '"><i>' + esc(l.t) + "</i><span>" + esc(l.text) + "</span></div>";
+    }).join("");
+    panel.querySelector(".lv-body").innerHTML = (c ? '<p class="lv-title">' + esc(ref(c) + " " + c.title) + "</p>" : '<p class="lv-title">This run is not running any more.</p>') +
+      '<div class="lv-cards">' + liveCards(c, info) + '</div><div class="lv-chips">' + liveChips(info) + "</div>" +
+      '<div class="lv-head"><b>Live output</b><label><input type="checkbox" id="lv-follow"' + (follow ? " checked" : "") + "> Follow</label></div>" +
+      '<div class="lv-out" tabindex="0" aria-live="off">' + (lines || '<p class="a-hint">' + (live ? "No output yet." : "Loading…") + "</p>") + "</div>" +
+      '<div class="lv-foot"><button class="a-btn lv-stop" type="button" id="lv-stop"' + (c ? "" : " disabled") + ">Stop run</button></div>";
+    var box = panel.querySelector("#lv-follow"), now = panel.querySelector(".lv-out");
+    now.scrollTop = follow ? now.scrollHeight : keep;
+    box.addEventListener("change", function () { follow = box.checked; if (follow) now.scrollTop = now.scrollHeight; });
+    panel.querySelector("#lv-stop").addEventListener("click", function () {
+      if (!c || !window.confirm("Stop this run? The GitHub run is cancelled and the card goes back to Ready for agents.")) return;
+      this.disabled = true;
+      post("api/stop", { repo: c.repo, number: c.number, run: c.runId }).then(function (r) {
+        message = r.ok ? "" : (r.body && r.body.message) || "That did not stop.";
+        closePanel();
+        loadQueue(true);
+      });
+    });
+  }
+
+  function fetchLive() {
+    clearTimeout(liveTimer);
+    var c = queue && queue.ok && queue.data.running[0];
+    liveTimer = null;
+    if (!state || !state.admin || !c || !c.runId || tab !== "queue" && !watching) return;
+    var id = watching || String(c.runId);
+    request("api/live?run=" + encodeURIComponent(id)).then(function (r) {
+      if (r.ok && r.body && r.body.status === "ok") {
+        var changed = !live || JSON.stringify(live) !== JSON.stringify(r.body);
+        live = r.body;
+        if (changed) { if (watching) renderPanel(); else if (tab === "queue") render(); }
+      } else if (watching && !live) { live = { lines: [{ t: "", text: (r.body && r.body.message) || "The output could not be read.", cmd: false }] }; renderPanel(); }
+    }).then(function () { liveTimer = setTimeout(fetchLive, watching ? 3000 : 15000); });
+  }
+
+  function openPanel(button) {
+    opener = button;
+    watching = button.getAttribute("data-watch");
+    live = null; follow = true;
+    panel = document.createElement("div");
+    panel.className = "lv-wrap";
+    panel.innerHTML = '<div class="lv-scrim"></div><aside class="lv" role="dialog" aria-modal="true" aria-label="Watch live"><div class="lv-bar"><h2>Watch live</h2><button class="a-btn a-btn--icon" type="button" id="lv-close" aria-label="Close">✕</button></div><div class="lv-body"></div></aside>';
+    document.body.appendChild(panel);
+    panel.querySelector(".lv-scrim").addEventListener("click", closePanel);
+    panel.querySelector("#lv-close").addEventListener("click", closePanel);
+    renderPanel();
+    panel.querySelector("#lv-close").focus();
+    fetchLive();
+  }
+
+  function closePanel() {
+    if (!panel) return;
+    panel.remove(); panel = null; watching = null;
+    var again = opener && document.querySelector("[data-watch]");
+    if (again) again.focus();
+    opener = null;
+    fetchLive();
+  }
+
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && panel) closePanel(); });
+
   function bind() {
     var refresh = document.getElementById("refresh");
     if (refresh) refresh.addEventListener("click", function () { start("status"); });
@@ -360,6 +454,7 @@
         });
       });
     }
+    Array.prototype.forEach.call(view.querySelectorAll("[data-watch]"), function (b) { b.addEventListener("click", function () { openPanel(b); }); });
     Array.prototype.forEach.call(view.querySelectorAll("[data-again]"), function (b) {
       b.addEventListener("click", function () {
         var parts = b.getAttribute("data-again").split("#");
@@ -393,7 +488,7 @@
   }
 
   function loadQueue() {
-    return request("api/queue").then(function (r) { if (r.ok) { queue = r.body; if (state) render(); } });
+    return request("api/queue").then(function (r) { if (r.ok) { queue = r.body; if (state && !watching) render(); if (!liveTimer) fetchLive(); } });
   }
 
   function load() {
