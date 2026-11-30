@@ -145,9 +145,12 @@ def pool_from_env(env) -> tuple:
     return pool, f"Migrated from {', '.join(old)} to AGENT_POOL={cli}:{model}:{strong}. Set AGENT_POOL in this app's Settings and remove the old settings."
 
 
-_LIMIT_WORDS = re.compile(r"usage limit|hit your limit|limit reached|reached your .{0,30}limit|out of (extra )?usage", re.I)
-_LIMIT_EPOCH = re.compile(r"limit reached\|(\d{9,11})", re.I)
+_LIMIT_WORDS = re.compile(r"usage limit|hit your limit|reached your .{0,30}limit|out of (extra )?usage", re.I)
+_LIMIT_EPOCH = re.compile(r"usage limit reached\|(\d{9,11})", re.I)
 _LIMIT_CLOCK = re.compile(r"resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", re.I)
+
+
+MAX_LIMIT = 7 * 86400  # no note can hold an agent back for longer than a week
 
 
 def claude_limit(text: str, now: float):
@@ -159,7 +162,7 @@ def claude_limit(text: str, now: float):
         return None
     match = _LIMIT_EPOCH.search(text)
     if match:
-        return float(match.group(1))
+        return min(float(match.group(1)), now + MAX_LIMIT)
     match = _LIMIT_CLOCK.search(text)
     if match:
         hour, minute, ampm = int(match.group(1)), int(match.group(2) or 0), (match.group(3) or "").lower()
@@ -238,8 +241,8 @@ def learn_limits(gh, config, board: dict, now: float) -> dict:
         if card["short"] not in config.repos or not card["open"] or "agent:failed" not in card["labels"] or card["status"] not in (READY, RUNNING):
             continue
         note = failure_comment(card)
-        if not note:
-            continue
+        if not note or (note.get("author") or {}).get("login") not in TRUSTED_LOGINS:
+            continue  # the repository is public: only the workflow's own note may say an agent is limited
         for agent in config.pool:
             until = tool_limit(agent.cli, note.get("body") or "", now)
             if until is None:

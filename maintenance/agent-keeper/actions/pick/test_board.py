@@ -214,7 +214,7 @@ class PickTests(unittest.TestCase):
     def test_claude_limit_adapter(self):
         now = board._ts("2026-11-30T11:20:00Z")
         self.assertIsNone(board.claude_limit("all fine, 5 tests passed", now))
-        self.assertEqual(board.claude_limit("Claude AI usage limit reached|1796040000", now), 1796040000.0)
+        self.assertEqual(board.claude_limit("Claude AI usage limit reached|%d" % (now + 7200), now), now + 7200)
         self.assertEqual(board.claude_limit("You've hit your limit \u00b7 resets 4pm", now), board._ts("2026-11-30T16:00:00Z"))
         self.assertEqual(board.claude_limit("5-hour limit reached, resets 9:30am", now), board._ts("2026-12-01T09:30:00Z"))
         self.assertEqual(board.claude_limit("Usage limit reached", now), now + 3600)
@@ -251,8 +251,7 @@ class PickTests(unittest.TestCase):
 
     def test_a_limit_in_a_failure_note_is_saved_and_the_card_goes_back(self):
         import time
-        note = {"body": "Agent run failed: Claude AI usage limit reached|%d" % (time.time() + 7200), "url": "c", "createdAt": "2026-11-30T11:20:00Z"}
-        # the note must start with "Agent run " to count as the agent's own
+        note = {"body": "Agent run failed: Claude AI usage limit reached|%d" % (time.time() + 7200), "url": "c", "createdAt": "2026-11-30T11:20:00Z", "author": {"login": "rzvdaniel-bot"}}
         note["body"] = "Agent run ended: " + note["body"]
         gh = Fake([card(1, labels=["agent:failed"], comments=[note]), card(2)])
         out = board.pick_up(gh, cfg())
@@ -261,6 +260,14 @@ class PickTests(unittest.TestCase):
         saved = [c for c in gh.calls if c[0] in ("POST", "PATCH") and "variables" in c[1]]
         self.assertTrue(saved)
         self.assertIn(("DELETE", "/repos/rzvdaniel/automaton/issues/1/labels/agent:failed", None), gh.calls)
+
+    def test_a_stranger_cannot_set_a_limit_and_an_epoch_is_capped(self):
+        note = {"body": "Agent run x: usage limit reached|99999999999", "url": "c", "createdAt": "2026-11-30T11:20:00Z", "author": {"login": "stranger"}}
+        gh = Fake([card(1, labels=["agent:failed"], comments=[note]), card(2)])
+        self.assertEqual(board.pick_up(gh, cfg())["picked"], "rzvdaniel/automaton#2")
+        self.assertFalse([c for c in gh.calls if "variables" in c[1]])
+        self.assertEqual(board.claude_limit("Claude AI usage limit reached|99999999999", 1000.0), 1000.0 + board.MAX_LIMIT)
+        self.assertIsNone(board.claude_limit("GitHub API rate limit reached, retry later", 0))
 
     def test_nothing_while_an_agent_go_issue_is_open(self):
         gh = Fake([card(1)], taken=[("rzvdaniel/automaton", 9)])
