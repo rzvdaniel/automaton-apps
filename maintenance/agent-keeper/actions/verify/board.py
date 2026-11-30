@@ -228,15 +228,45 @@ def write_limits(gh, config, limits: dict) -> None:
         gh.request("POST", base, body)
 
 
-def choose_agent(config, limits: dict, now: float):
-    """(the first agent of the pool that is not limited, None), or (None, the earliest time one of them is free again)."""
+STARTED_NOTE = "Agent Keeper started this card on "
+STARTED = re.compile(r"^Agent Keeper started this card on (?P<tool>[a-z]+)(?![a-z])")
+
+
+def started_tool(card: dict) -> str:
+    """The tool Agent Keeper last started this card on (its newest note), or "" for a card started before the note existed."""
+    for comment in reversed(card.get("comments") or []):
+        match = STARTED.match((comment.get("body") or "").strip())
+        if match:
+            return match["tool"]
+    return ""
+
+
+def busy_tools(config, board: dict, taken) -> set:
+    """The tools that run a card now. Only when the pool has several tools: with one tool a second card shares it, as before."""
+    if len({a.cli for a in config.pool}) < 2:
+        return set()
+    return {started_tool(c) for c in board["cards"] if (c["repo"], c["number"]) in set(taken)} - {""}
+
+
+def choose_agent(config, limits: dict, now: float, busy=()):
+    """(the first agent of the pool that is not limited and whose tool runs no card, None), or (None, the earliest time one of them is
+    free again; None when every agent that is not limited is busy)."""
     soonest = None
     for agent in config.pool:
         until = limits.get(agent.cli, 0)
-        if until <= now:
+        if until > now:
+            soonest = until if soonest is None else min(soonest, until)
+        elif agent.cli not in busy:
             return agent, None
-        soonest = until if soonest is None else min(soonest, until)
     return None, soonest
+
+
+def no_agent_message(config, until, busy, then: str = "nothing picked") -> str:
+    """Why choose_agent found nobody: every agent is limited, or the ones that are not limited already run a card."""
+    if busy and any(a.cli in busy for a in config.pool):
+        names = ", ".join(sorted(TOOL_NAMES.get(c, c) for c in busy))
+        return f"Every agent that is not limited already runs a card ({names}); {then}."
+    return limit_message(config, until, then)
 
 
 def limit_states(config, limits: dict, now: float) -> list:
@@ -734,6 +764,12 @@ def start(gh: GitHub, config: Config, board: dict, card: dict, agent: Agent, bra
         move(gh, board, card, RUNNING)
     except BoardError:
         pass  # the run already started; the board is only a view
+    try:
+        # Says which tool runs the card, so a second slot goes to another tool.
+        gh.request("POST", f"/repos/{card['repo']}/issues/{card['number']}/comments",
+                   {"body": f"{STARTED_NOTE}{agent.cli} ({agent.model})."})
+    except BoardError:
+        pass
 
 
 def retry(gh: GitHub, config: Config, repo: str, number: int) -> str:
@@ -753,11 +789,12 @@ def retry(gh: GitHub, config: Config, repo: str, number: int) -> str:
             move(gh, board, card, READY)
         return "Another run is going; the card is back in Ready for agents and starts when it ends."
     import time
-    agent, until = choose_agent(config, read_limits(gh, config), time.time())
+    busy = busy_tools(config, board, running_issues(gh, config))
+    agent, until = choose_agent(config, read_limits(gh, config), time.time(), busy)
     if not agent:
         if card["status"] != READY:
             move(gh, board, card, READY)
-        return limit_message(config, until, "the card waits in Ready for agents")
+        return no_agent_message(config, until, busy, "the card waits in Ready for agents")
     start(gh, config, board, card, agent)
     return "Started."
 
@@ -873,9 +910,10 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
     import time
     now = time.time()
     limits = learn_limits(gh, config, board, now)
-    agent, until = choose_agent(config, limits, now)
+    busy = busy_tools(config, board, taken)
+    agent, until = choose_agent(config, limits, now, busy)
     if not agent:
-        result["message"] = limit_message(config, until)
+        result["message"] = no_agent_message(config, until, busy)
         return result
     running_areas = {a for a in (area(c) for c in board["cards"] if (c["repo"], c["number"]) in taken) if a}
     for card in board["cards"]:

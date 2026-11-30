@@ -1,3 +1,4 @@
+import os
 import re
 import json
 import unittest
@@ -874,6 +875,69 @@ class VerifyTests(unittest.TestCase):
     def test_config_reads_api_key(self):
         self.assertEqual(board.Config.from_env({"AGENT_GH_TOKEN": "t", "APP_AUTOMATON_API_KEY": " k "}).api_key, "k")
 
+
+
+class ParallelAgentTests(unittest.TestCase):
+    POOL = "claude:sonnet:opus muse:muse-spark-1.3:muse-wonder-1.0"
+
+    def config(self):
+        return Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": self.POOL, "AGENT_PARALLEL": "2"})
+
+    def started(self, tool):
+        return {"body": f"Agent Keeper started this card on {tool} (m).", "createdAt": "2026-11-30T10:00:00Z"}
+
+    def cards(self, running_tool="claude"):
+        comments = [self.started(running_tool)] if running_tool else []
+        return [card(1, "Running", labels=["area:api"], comments=comments), card(2, labels=["area:ui"])]
+
+    def dispatched(self, gh):
+        return [c[2]["inputs"]["agent_cli"] for c in gh.calls if "dispatches" in c[1]]
+
+    def test_next_card_goes_to_muse_while_claude_runs(self):
+        gh = Fake(self.cards(), taken=[("rzvdaniel/automaton", 1)])
+        out = board.pick_up(gh, self.config())
+        self.assertEqual(out["picked"], "rzvdaniel/automaton#2")
+        self.assertEqual(self.dispatched(gh), ["muse"])
+        self.assertIn(("POST", "/repos/rzvdaniel/automaton/issues/2/comments", {"body": "Agent Keeper started this card on muse (muse-spark-1.3)."}), gh.calls)
+
+    def test_muse_running_sends_the_next_card_to_claude(self):
+        gh = Fake(self.cards("muse"), taken=[("rzvdaniel/automaton", 1)])
+        board.pick_up(gh, self.config())
+        self.assertEqual(self.dispatched(gh), ["claude"])
+
+    def test_muse_limited_picks_nothing_and_says_why(self):
+        import time
+        gh = Fake(self.cards(), taken=[("rzvdaniel/automaton", 1)])
+        gh.get_orig = gh.get
+        gh.get = lambda path: {"value": json.dumps({"muse": int(time.time()) + 3600})} if "variables/AGENT_LIMITS" in path else gh.get_orig(path)
+        out = board.pick_up(gh, self.config())
+        self.assertEqual(out["picked"], "")
+        self.assertEqual(out["message"], "Every agent that is not limited already runs a card (Claude Code); nothing picked.")
+        self.assertEqual(self.dispatched(gh), [])
+
+    def test_same_area_still_waits(self):
+        cards = self.cards()
+        cards[1]["labels"] = ["area:api"]
+        gh = Fake(cards, taken=[("rzvdaniel/automaton", 1)])
+        self.assertEqual(board.pick_up(gh, self.config())["picked"], "")
+
+    def test_unknown_running_tool_or_single_tool_pool_keeps_the_old_pick(self):
+        gh = Fake(self.cards(None), taken=[("rzvdaniel/automaton", 1)])
+        board.pick_up(gh, self.config())
+        self.assertEqual(self.dispatched(gh), ["claude"])
+        gh = Fake(self.cards(), taken=[("rzvdaniel/automaton", 1)])
+        board.pick_up(gh, Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": "claude:sonnet:opus", "AGENT_PARALLEL": "2"}))
+        self.assertEqual(self.dispatched(gh), ["claude"])
+
+    def test_choose_agent_skips_busy_tools(self):
+        c = self.config()
+        self.assertEqual(board.choose_agent(c, {}, 0, {"claude"})[0].cli, "muse")
+        self.assertEqual(board.choose_agent(c, {"muse": 100}, 0, {"claude"}), (None, 100))
+        self.assertEqual(board.choose_agent(c, {}, 0, {"claude", "muse"}), (None, None))
+
+    def test_the_verify_copy_matches(self):
+        here = os.path.dirname(__file__)
+        self.assertEqual(open(os.path.join(here, "board.py"), "rb").read(), open(os.path.join(here, "..", "verify", "board.py"), "rb").read())
 
 
 class StopRunTests(unittest.TestCase):
