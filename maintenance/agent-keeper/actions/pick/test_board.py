@@ -234,6 +234,37 @@ class PickTests(unittest.TestCase):
         self.assertEqual(board.pick_up(gh, cfg(parallel=2))["picked"], "")  # unknown area never runs beside another
 
 
+class MergedPrTests(unittest.TestCase):
+    PR = {"number": 7, "state": "MERGED", "mergedAt": "2026-11-29T10:00:00Z"}
+
+    def comment(self, body, at, login="rzvdaniel"):
+        return {"author": {"login": login}, "body": body, "createdAt": at}
+
+    def test_merged_pr_skips_moves_to_done_and_comments(self):
+        gh = Fake([card(1, prs=[self.PR]), card(2)])
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["picked"], "rzvdaniel/automaton#2")
+        self.assertIn(("move", "I1", "o-Done"), gh.calls)
+        self.assertIn(("POST", "/repos/rzvdaniel/automaton/issues/1/comments",
+                       {"body": "skipped: PR #7 already merged; close the issue or open a follow-up"}), gh.calls)
+        self.assertFalse([c for c in gh.calls if c[:2] == ("POST", "/repos/rzvdaniel/automaton/issues/1/labels")])
+
+    def test_newer_next_round_comment_is_picked(self):
+        gh = Fake([card(1, prs=[self.PR], comments=[self.comment("Next round: fix the rest", "2026-11-29T12:00:00Z")])])
+        self.assertEqual(board.pick_up(gh, cfg())["picked"], "rzvdaniel/automaton#1")
+
+    def test_older_or_untrusted_next_round_comment_does_not_count(self):
+        old = self.comment("next round", "2026-11-29T09:00:00Z")
+        stranger = self.comment("next round", "2026-11-29T12:00:00Z", login="someone")
+        gh = Fake([card(1, prs=[self.PR], comments=[old, stranger])])
+        self.assertEqual(board.pick_up(gh, cfg())["picked"], "")
+
+    def test_issue_without_pr_or_with_open_pr_is_picked(self):
+        self.assertEqual(board.pick_up(Fake([card(1)]), cfg())["picked"], "rzvdaniel/automaton#1")
+        open_pr = {"number": 8, "state": "OPEN"}
+        self.assertEqual(board.pick_up(Fake([card(1, prs=[open_pr])]), cfg())["picked"], "rzvdaniel/automaton#1")
+
+
 class RetryTests(unittest.TestCase):
     def test_run_again_removes_the_label_and_starts(self):
         gh = Fake([card(1, labels=["agent:failed"])])

@@ -154,8 +154,8 @@ items(first: 100) { nodes {
     number title state body url repository { nameWithOwner }
     labels(first: 30) { nodes { name } }
     comments(last: 30) { nodes { author { login } body createdAt url } }
-    closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number url state createdAt headRefName reviews(last: 10) { nodes { state body createdAt authorAssociation } } } }
-    timelineItems(last: 20, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { ... on CrossReferencedEvent { source { ... on PullRequest { number url state createdAt headRefName reviews(last: 10) { nodes { state body createdAt authorAssociation } } } } } } }
+    closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number url state mergedAt createdAt headRefName reviews(last: 10) { nodes { state body createdAt authorAssociation } } } }
+    timelineItems(last: 20, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { ... on CrossReferencedEvent { source { ... on PullRequest { number url state mergedAt createdAt headRefName reviews(last: 10) { nodes { state body createdAt authorAssociation } } } } } } }
     labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } }
   } }
 } }
@@ -543,6 +543,25 @@ def sync_verify(gh: GitHub, board: dict, config: Config) -> list:
     return moved
 
 
+TRUSTED_LOGINS = {"rzvdaniel", "rzvdaniel-bot"}
+NEXT_ROUND = re.compile(r"next round", re.I)
+
+
+def merged_pr_blocking(card: dict) -> dict | None:
+    """A merged pull request that already did the card's work, or None. A "next round" comment from the owner or the bot that is newer
+    than the merge means the work goes on, so then nothing blocks. A merge time that is unknown counts as older than any comment."""
+    merged = [p for p in card["prs"] if p.get("state") == "MERGED"]
+    if not merged:
+        return None
+    pr = max(merged, key=lambda p: _ts(p.get("mergedAt")) or 0)
+    merged_at = _ts(pr.get("mergedAt")) or 0
+    for c in card["comments"]:
+        if (c.get("author") or {}).get("login") in TRUSTED_LOGINS and NEXT_ROUND.search(c.get("body") or "") \
+                and (_ts(c.get("createdAt")) or 0) > merged_at:
+            return None
+    return pr
+
+
 def pick_up(gh: GitHub, config: Config, runner_ok=None) -> dict:
     """One pass: card whose run opened a pull request -> Verify; Verify with merged PR -> Done or closed unmerged -> Ready; shape check -> Inbox; then start the top Ready card if a slot is free."""
     result = {"picked": "", "message": "", "moved": []}
@@ -624,6 +643,18 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None) -> dict:
             result["moved"].append(f"{card['repo']}#{card['number']} to {INBOX}")
             continue
         if "agent:failed" in card["labels"]:
+            continue
+        done_pr = merged_pr_blocking(card)
+        if done_pr:
+            # Move first and comment only once, like the shape check: a card that cannot be moved is left alone.
+            try:
+                move(gh, board, card, DONE)
+            except BoardError:
+                continue
+            gh.request("POST", f"/repos/{card['repo']}/issues/{card['number']}/comments",
+                       {"body": f"skipped: PR #{done_pr['number']} already merged; close the issue or open a follow-up"})
+            result["moved"].append(f"{card['repo']}#{card['number']} to {DONE}")
+            print(f"agent-keeper: skipped {card['repo']}#{card['number']}: PR #{done_pr['number']} already merged", flush=True)
             continue
         if taken and (not area(card) or area(card) in running_areas):
             continue  # a second run starts only in another area than the one running
