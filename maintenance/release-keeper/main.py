@@ -55,14 +55,15 @@ class ReleaseKeeperHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _send_ui_file(self, name: str) -> None:
-        content_type = UI_FILES.get(name)
-        if not content_type:
+        match = None
+        for known, ctype in UI_FILES.items():  # serve only a constant from the allowlist, never the request's own text
+            if known == name:
+                match = (known, ctype)
+        if match is None or not os.path.isfile(os.path.join(UI_DIR, match[0])):
             self._send_json(404, {"error": "Not found"})
             return
-        full_path = os.path.join(UI_DIR, name)
-        if not os.path.isfile(full_path):
-            self._send_json(404, {"error": "Not found"})
-            return
+        content_type = match[1]
+        full_path = os.path.join(UI_DIR, match[0])
         with open(full_path, "rb") as f:
             data = f.read()
         self.send_response(200)
