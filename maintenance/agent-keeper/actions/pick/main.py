@@ -13,7 +13,9 @@ import board
 def ignored_run(raw: str) -> str:
     """The run id Pick up leaves out of its busy check (agent-board.sh kick sends it as {"ignore_run": "<id>"} on stdin); digits only."""
     try:
-        value = json.loads(raw or "{}").get("ignore_run")
+        data = json.loads(raw or "{}")
+        nested = data.get("input")
+        value = (nested if isinstance(nested, dict) else data).get("ignore_run")
     except (ValueError, AttributeError):
         return ""
     value = str(value or "").strip()

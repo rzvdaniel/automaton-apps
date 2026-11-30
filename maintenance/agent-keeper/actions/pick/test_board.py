@@ -188,6 +188,7 @@ class PickTests(unittest.TestCase):
     def test_ignored_run_input_is_digits_only(self):
         import main
         self.assertEqual(main.ignored_run('{"ignore_run": "123"}'), "123")
+        self.assertEqual(main.ignored_run('{"input": {"ignore_run": "123"}}'), "123")
         for raw in ("", "{}", "not json", '{"ignore_run": "1; rm"}', '{"ignore_run": null}', "[]"):
             self.assertEqual(main.ignored_run(raw), "")
 
