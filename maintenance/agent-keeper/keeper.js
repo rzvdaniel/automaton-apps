@@ -5,7 +5,7 @@
   var subtitle = document.getElementById("subtitle");
   var tabN = document.getElementById("tab-n");
   var TABS = ["queue", "machine", "setup"];
-  var state = null, queue = null, latest = {}, tokenProblem = null, repoVars = null, message = "", pickMessage = "", poll = null, tab = "queue", refreshTimer = null;
+  var state = null, queue = null, latest = {}, tokenProblem = null, message = "", pickMessage = "", poll = null, tab = "queue", refreshTimer = null;
   var live = null, liveTimer = null, panel = null, opener = null, follow = true, watching = null;
   var LABELS = { setup: "Set up", status: "Refresh status", remove: "Remove", "update-tools": "Update tools" };
   var REFRESH_MS = 5 * 60 * 1000;
@@ -194,17 +194,19 @@
     var u = (queue && queue.ok && queue.data.usage) || {}, q = queue && queue.ok ? queue.data : null, t = p.tools || {};
     var keys = ["agy", "claude"].filter(function (k) { return t[k] || u[k]; });
     Object.keys(u).forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); });
+    poolRows().forEach(function (r) { if (keys.indexOf(r.cli) < 0) keys.push(r.cli); });
     if (!keys.length) return "";
-    var impl = (state.agents.AGENT_CLI || "claude"), review = (state.agents.AGENT_REVIEW_CLI || "claude");
+    var pool = poolRows();
     var html = '<div class="agents" style="--cols:' + (keys.length === 4 ? 2 : Math.min(keys.length, 3)) + '">';
     keys.forEach(function (k) {
       var x = u[k] || { today: { runs: 0, busyMinutes: 0, prs: 0 }, hours5: { runs: 0, busyMinutes: 0 }, week: { runs: 0, busyMinutes: 0 } };
       var working = !!(q && q.running.length && (q.agent || {}).tool === k);
-      var roles = [impl === k ? "implements" : "", review === k ? "reviews" : "", k === "claude" ? "security pass, fallback" : ""].filter(Boolean).join(", ");
+      var roles = poolRole(pool, k);
+      var lim = pool.filter(function (r) { return r.cli === k && r.limitedUntil; })[0];
       var colour = k === "agy" ? "#3b74e0" : "";
       var bar = function (v) { return '<div class="bar"><i style="width:' + v + "%" + (colour ? ";background:" + colour : "") + '"></i></div>'; };
       var fb = (q && q.tools && q.tools[k] || {}).fallbacks;
-      html += '<div class="a-card agent"><div class="a-card__head"><h2 class="a-card__title"><span class="sw" style="' + (colour ? "background:" + colour : "") + '"></span>' + esc(toolName(k)) + '</h2><span class="a-pill ' + (working ? "a-pill--running" : "a-pill--ok") + '">' + (working ? "working" : t[k] ? "ready" : "no runs lately") + "</span></div>" +
+      html += '<div class="a-card agent"><div class="a-card__head"><h2 class="a-card__title"><span class="sw" style="' + (colour ? "background:" + colour : "") + '"></span>' + esc(toolName(k)) + '</h2><span class="a-pill ' + (lim ? "a-pill--warning" : working ? "a-pill--running" : "a-pill--ok") + '">' + (lim ? "limited until " + untilText(lim.limitedUntil) : working ? "working" : t[k] ? "ready" : "no runs lately") + "</span></div>" +
         '<div class="agent__nums"><div><b>' + x.today.runs + "</b><span>runs today</span></div><div><b>" + esc(mins(x.today.busyMinutes)) + "</b><span>agent time today</span></div><div><b>" + (x.today.runs ? x.today.prs + " of " + x.today.runs : "–") + "</b><span>opened a PR</span></div></div>" +
         '<div class="win"><div class="win__row"><span>Last 5 hours</span><span class="tn">' + esc(x.hours5.busyMinutes ? mins(x.hours5.busyMinutes) + " busy" : "idle") + "</span></div>" + bar(pct(x.hours5.busyMinutes, 300)) + "</div>" +
         '<div class="win"><div class="win__row"><span>This week <span class="a-muted">(since Mon)</span></span><span class="tn">' + x.week.runs + " runs · " + esc(mins(x.week.busyMinutes)) + "</span></div>" + bar(pct(x.week.busyMinutes, 168 * 60)) + "</div>" +
@@ -235,8 +237,8 @@
     html += '<p class="a-hint">Measured from Agent Keeper\'s own runs (the "Agent run:" line each run comments on its issue); bars show busy time out of the window (5 hours, or the week\'s 168). One card per agent tool found on this machine. The tools do not report their plan limits, so none are shown.</p>';
     var t = p.tools || {};
     var updates = ["claude", "gh"].filter(function (k) { var m = (t[k] || "").match(/[0-9]+(\.[0-9]+)+/); return latest[k] && m && m[0] !== latest[k]; }).length;
-    var impl = state.agents.AGENT_CLI || "claude", review = state.agents.AGENT_REVIEW_CLI || "claude";
-    var used = function (k, base) { return [impl === k ? "implements" : "", review === k ? "reviews" : "", k === "claude" ? "security pass, fallback" : ""].filter(Boolean).join(", ") || base; };
+    var pool = poolRows();
+    var used = function (k, base) { return poolRole(pool, k) || base; };
     html += '<div class="two"><div class="a-card"><div class="a-card__head"><h2 class="a-card__title">Agent tools</h2>' + (updates ? '<span class="a-pill a-pill--warning">' + updates + (updates === 1 ? " update" : " updates") + "</span>" : "") + "</div>" +
       '<div class="a-table-wrap"><table class="a-table"><thead><tr><th>Tool</th><th>Installed</th><th>Used for</th><th>Status</th></tr></thead><tbody>' +
       (t.agy ? toolRow("Antigravity (agy)", "agy", t.agy, used("agy", "not chosen"), "updates itself") : "") + toolRow("Claude Code", "claude", t.claude, used("claude", "not chosen")) +
@@ -256,28 +258,26 @@
 
   function choice(label, value, fallback) { return '<div class="mrow"><div><b>' + esc(label) + '</b></div><span class="small">' + esc(value || fallback) + "</span></div>"; }
 
+  function poolRows() { return queue && queue.ok && queue.data.pool ? queue.data.pool : (state.pool || []); }
+  function poolRole(pool, k) {
+    var r = pool.filter(function (x) { return x.cli === k; })[0];
+    return r ? "pool #" + (pool.indexOf(r) + 1) + ": " + r.model + ", reviews on " + r.strong : "";
+  }
+  function untilText(t) {
+    var d = new Date(t * 1000), same = d.toDateString() === new Date().toDateString();
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + (same ? "" : " " + d.toLocaleDateString([], { day: "numeric", month: "short" }));
+  }
+
   function agentsCard() {
-    var a = state.agents || {};
-    var rv = repoVars && repoVars.ok ? (repoVars.variables || {}) : null;
-    var roles = [
-      ["Implementation", "AGENT_CLI", "AGENT_MODEL"],
-      ["Review and security pass", "AGENT_REVIEW_CLI", "AGENT_REVIEW_MODEL"],
-      ["Fallback after a failed agy run", "AGENT_FALLBACK_CLI", "AGENT_FALLBACK_MODEL"],
-      ["Release verification", "AGENT_VERIFY_CLI", "AGENT_VERIFY_MODEL"]
-    ];
-    var mismatch = false;
-    var rows = roles.map(function (r) {
-      var label = r[0], ck = r[1], mk = r[2];
-      var cli = rv ? (rv[ck] || "") : (a[ck] || "");
-      var model = rv ? (rv[mk] || "") : (a[mk] || "");
-      if (rv && ((rv[ck] || "") !== (a[ck] || "") || (rv[mk] || "") !== (a[mk] || ""))) mismatch = true;
-      var text = (cli ? toolName(cli) : "workflow default") + (model ? " \u00b7 " + model : "");
-      return choice(label, text, "workflow default");
+    var pool = poolRows();
+    var rows = pool.map(function (r, i) {
+      var text = r.limitedUntil ? toolName(r.cli) + ": limited until " + untilText(r.limitedUntil) : toolName(r.cli) + ": available";
+      return '<div class="mrow"><div><b>' + (i + 1) + ". " + esc(toolName(r.cli)) + '</b><div class="a-muted small">' + esc(r.model) + " implements \u00b7 " + esc(r.strong) + ' reviews (fresh session)</div></div><span class="small"><span class="dot' + (r.limitedUntil ? " dot--warn" : "") + '"></span> ' + esc(text.replace(toolName(r.cli) + ": ", "")) + "</span></div>";
     }).join("");
-    var warn = mismatch ? '<div class="a-note a-note--warning">Repository variables on GitHub differ from Agent Keeper\'s settings (someone changed them on GitHub).</div>' : "";
-    return '<div class="a-card"><div class="a-card__head"><h2 class="a-card__title">Who does what</h2></div><p class="small a-muted">Role \u2192 tool \u00b7 model, read back from the repository variables. Applies to the next run.</p>' +
-      rows + warn +
-      '<div class="card-end"><span class="a-hint">Change these in Studio, this app\'s Settings (AGENT_CLI, AGENT_MODEL, AGENT_REVIEW_CLI, AGENT_REVIEW_MODEL, AGENT_FALLBACK_CLI, AGENT_FALLBACK_MODEL, AGENT_VERIFY_CLI, AGENT_VERIFY_MODEL).</span></div></div>';
+    var notice = state.poolNotice ? '<div class="a-note a-note--warning">' + esc(state.poolNotice) + "</div>" : "";
+    return '<div class="a-card"><div class="a-card__head"><h2 class="a-card__title">Agent pool</h2></div><p class="small a-muted">A card starts on the first agent that has quota left. Applies to the next run.</p>' +
+      rows + notice +
+      '<div class="card-end"><span class="a-hint">Change it in Studio, this app\'s Settings (AGENT_POOL, for example claude:sonnet:opus).</span></div></div>';
   }
 
   function boardCard() {
@@ -535,7 +535,6 @@
     loadQueue();
     request("api/token").then(function (r) { if (r.ok) { tokenProblem = r.body.problem || null; render(); } });
     request("api/latest").then(function (r) { if (r.ok) { latest = r.body || {}; render(); } });
-    request("api/repo-variables").then(function (r) { if (r.ok) { repoVars = r.body || null; render(); } });
     if (state && state.admin && !state.status && !state.missing) start("status");
   });
   setInterval(loadQueue, 60000);
