@@ -95,7 +95,7 @@ if [ "${AK_PARALLEL:-1}" = "2" ]; then
   RUNNER_DIR2="$AK_HOME/actions-runner-2"
   if [ ! -x "$RUNNER_DIR2/config.sh" ]; then
     mkdir -p "$RUNNER_DIR2"
-    (cd "$RUNNER_DIR" && tar -cf - --exclude=./.runner --exclude=./.credentials --exclude=./.credentials_rsaparams --exclude=./.service --exclude=./_work --exclude=./_diag .) | tar -xf - -C "$RUNNER_DIR2"
+    (cd "$RUNNER_DIR" && tar -cf - --exclude=./.runner --exclude=./.runner_migrated --exclude=./.credentials --exclude=./.credentials_rsaparams --exclude=./.service --exclude=./_work --exclude=./_diag .) | tar -xf - -C "$RUNNER_DIR2"
     chown -R "$AK_USER:$AK_USER" "$RUNNER_DIR2"
   fi
   if [ -f "$RUNNER_DIR2/.runner" ]; then
