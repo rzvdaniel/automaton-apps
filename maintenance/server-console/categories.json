@@ -1,11 +1,13 @@
 {
-  "Agent Keeper": "Maintenance",
   "Backup Warden": "Maintenance",
   "Website Monitor": "Monitoring",
   "Server Keeper": "Monitoring",
   "VictoriaLogs": "Monitoring",
   "Gate Keeper": "Monitoring",
   "Heartbeat": "Monitoring",
-  "Head Counter": "Monitoring",
+  "Agent Keeper": "Maintenance",
+  "Release Keeper": "Maintenance",
+  "File Browser": "Maintenance",
+  "Adminer": "Maintenance",
   "Ghost": "Publishing"
 }
