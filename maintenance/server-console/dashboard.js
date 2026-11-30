@@ -47,7 +47,7 @@
     return two(d.getHours()) + ":" + two(d.getMinutes());
   }
 
-  function barClass(status) { return status === "warning" ? " bar--warning" : status === "critical" ? " bar--critical" : ""; }
+  function barClass(status) { return status === "warning" ? " dbar--warning" : status === "critical" ? " dbar--critical" : ""; }
 
   function dot(status) {
     return '<span class="dot' + (status === "warning" ? " dot--attn" : status === "critical" ? " dot--bad" : status === "ok" ? "" : " dot--off") + '" aria-hidden="true"></span>';
@@ -90,7 +90,7 @@
     return '<div class="tile tile--disk' + (crit ? " tile--bad" : over ? " tile--attn" : "") + '"' + (first ? ' id="disk"' : "") + '><div class="tile__row"><span><b>' + esc(name) + "</b> <code>" + esc(d.mountPoint) + "</code></span>" +
       (over ? '<span class="s-pill s-pill--attn">over ' + warnAt + "%</span>" : "") + "</div>" +
       '<div class="tile__value">' + (used === null ? "-" : esc(String(used)) + "%") + "</div>" +
-      '<div class="bar' + barClass(level || "ok") + '" role="img" aria-label="' + (used === null ? "no figure" : Math.round(used) + "% used" + (over ? ", over the " + warnAt + "% warning" : "")) + '" style="--value:' + (used === null ? 0 : Math.min(100, used)) + "%;--mark:" + warnAt + '%"><span></span></div>' +
+      '<div class="dbar' + barClass(level || "ok") + '" role="img" aria-label="' + (used === null ? "no figure" : Math.round(used) + "% used" + (over ? ", over the " + warnAt + "% warning" : "")) + '" style="--value:' + (used === null ? 0 : Math.min(100, used)) + "%;--mark:" + warnAt + '%"><span></span></div>' +
       '<div class="tile__foot">' + esc(bytes(d.totalBytes - d.availableBytes) + " of " + bytes(d.totalBytes) + " · " + bytes(d.availableBytes) + " free") + '<br><span class="tile__sub">' + esc(holds) + "</span>" + details + "</div></div>";
   }
 
@@ -144,11 +144,11 @@
     var items = needItems(data);
     if (!items.length) return "";
     var worst = items.some(function (i) { return i.level === "critical"; });
-    return '<section class="needs a-banner a-banner--' + (worst ? "critical" : "warning") + '" aria-label="Needs you"><div class="a-banner__title">' + esc(items.length === 1 ? "1 thing needs you" : items.length + " things need you") + "</div>" + items.map(function (i) {
+    return '<section class="needs a-banner a-banner--' + (worst ? "critical" : "warning") + '" aria-label="Needs you">' + items.map(function (i) {
       var action = needAction(i, data);
       var button = !action || (action.href === null) ? "" : action.href ? '<a class="a-btn" target="_blank" rel="noopener" href="' + esc(action.href) + '">' + esc(action.label) + "</a>"
         : '<button type="button" class="a-btn' + (action.primary ? " a-btn--primary" : "") + '" data-act="' + esc(action.act) + '">' + esc(action.label) + "</button>";
-      return '<div class="need' + (i.level === "critical" ? " need--critical" : "") + '"><div class="need__text"><strong>' + esc(i.title) + ".</strong> <span>" + esc(i.detail || "") +
+      return '<div class="need' + (i.level === "critical" ? " need--critical" : "") + '"><div class="need__text"><strong>' + esc(String(i.title).replace(/\.+$/, "")) + ".</strong> <span>" + esc(i.detail || "") +
         (i.command ? ' <code class="a-mono">' + esc(i.command) + "</code>" : "") + "</span></div>" + button + "</div>";
     }).join("") + "</section>";
   }

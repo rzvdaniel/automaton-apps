@@ -30,9 +30,15 @@ html = api.diskTiles(h([disk("/", 10, 40)]), {}, [], data);
 assert(html.includes("<b>Disk</b>") && !html.includes("System disk"), "a single disk is just Disk");
 assert(api.diskTiles({ host: {} }, {}, [], data).includes("No disk figures"));
 
+html = api.diskTiles(h([disk("/", 19.2, 40), disk("/d", 34, 40)]), {}, [], data);
+assert(html.includes('class="dbar" ') && html.includes("--value:48%"), "48% fill, no warning");
+assert(html.includes('class="dbar dbar--warning"') && html.includes("--value:85%"), "85% fill, warning color");
+assert(!html.includes('class="bar'), "disk bar does not use the run-history .bar class");
+let banner = api.needs({ ...data, attention: [{ level: "warning", title: "Upgrade a Runner.", detail: "x" }] });
+assert(banner.includes("Upgrade a Runner.</strong>") && !banner.includes(".."), banner);
 assert.strictEqual(api.needs(data), "", "no banner when nothing needs you");
-let banner = api.needs({ ...data, attention: [{ level: "warning", card: "backups", title: "Backups disk is 86% full", detail: "Delete old backups." }] });
-assert(banner.includes("a-banner") && banner.includes("1 thing needs you") && banner.includes("Backups disk is 86% full"), banner);
+banner = api.needs({ ...data, attention: [{ level: "warning", card: "backups", title: "Backups disk is 86% full", detail: "Delete old backups." }] });
+assert(banner.includes("a-banner") && banner.includes("Backups disk is 86% full"), banner);
 banner = api.needs({ ...data, attention: [{ level: "warning", title: "A", detail: "" }, { level: "critical", title: "B <b>", detail: "" }] });
-assert(banner.includes("2 things need you") && banner.includes("a-banner--critical") && banner.includes("B &lt;b&gt;"), banner);
+assert(banner.includes("a-banner--critical") && banner.includes("B &lt;b&gt;"), banner);
 console.log("render tests passed");
