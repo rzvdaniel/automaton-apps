@@ -108,7 +108,7 @@
     var cores = host.cpuCount ? " · " + plural(host.cpuCount, "core") : "";
     var memName = typeof host.memoryTotalBytes === "number" ? "Memory · " + bytes(host.memoryTotalBytes) : "Memory";
     return '<section class="tiles" aria-label="Resources">' + sparkTile("CPU" + cores, load, host.cpuPercent, a.cpu, history, "cpu") +
-      sparkTile(memName, "last 24 h", memoryUsed, a.memory, history, "mem") + diskTiles(h, a, history, data) + "</section>";
+      sparkTile(memName, "last 24 h", memoryUsed, a.memory, history, "mem") + diskTiles(h, a, history, data) + '</section><p class="tiles__note">Warning at ' + (100 - data.settings.diskFreePercent) + "% on any disk</p>";
   }
 
   // --- Needs you: one card per item, one action each. ----------------------------------------------------------------
