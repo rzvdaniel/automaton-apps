@@ -97,36 +97,9 @@
         "default": "automaton automaton-apps automaton-monster"
       },
       {
-        "name": "AGENT_CLI",
-        "description": "Agent tool for implementation runs: claude or agy. Empty keeps the repository variable AGENT_CLI"
-      },
-      {
-        "name": "AGENT_MODEL",
-        "description": "Model for implementation runs. Empty keeps the repository variable AGENT_MODEL"
-      },
-      {
-        "name": "AGENT_REVIEW_CLI",
-        "description": "Agent tool for the main review: claude or agy (the security pass stays on Claude). Empty keeps the repository variable"
-      },
-      {
-        "name": "AGENT_REVIEW_MODEL",
-        "description": "Model for the main review. Empty keeps the repository variable"
-      },
-      {
-        "name": "AGENT_FALLBACK_CLI",
-        "description": "Agent tool for fallback after a failed agy run: claude or agy. Empty keeps the repository default"
-      },
-      {
-        "name": "AGENT_FALLBACK_MODEL",
-        "description": "Model for fallback runs. Empty keeps the repository default"
-      },
-      {
-        "name": "AGENT_VERIFY_CLI",
-        "description": "Agent tool for release verification: claude or agy. Empty keeps the repository default"
-      },
-      {
-        "name": "AGENT_VERIFY_MODEL",
-        "description": "Model for release verification. Empty keeps the repository default"
+        "name": "AGENT_POOL",
+        "description": "Coding agents in order of preference, each tool:model:strong-model (claude or agy), space separated. One is enough",
+        "default": "claude:sonnet:opus"
       },
       {
         "name": "AGENT_PARALLEL",

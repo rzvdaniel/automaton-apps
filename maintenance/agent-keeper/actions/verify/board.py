@@ -38,25 +38,19 @@ class Config:
     repos: list = field(default_factory=lambda: DEFAULT_REPOS.split())
     parallel: int = 1
     runner_repo: str = ""
-    agent_cli: str = ""
-    agent_model: str = ""
-    review_cli: str = ""
-    review_model: str = ""
-    verify_cli: str = ""
-    verify_model: str = ""
+    pool: list = field(default_factory=lambda: parse_pool(DEFAULT_POOL))
+    pool_notice: str = ""
     verify_enabled: bool = True
     api_base_url: str = ""
     api_key: str = ""
 
-    def dispatch_inputs(self) -> dict:
-        """Only the choices that are set; agent-issue.yml falls back to its repo variables for the rest."""
-        pairs = {"agent_cli": self.agent_cli, "agent_model": self.agent_model,
-                 "review_cli": self.review_cli, "review_model": self.review_model}
-        return {k: v for k, v in pairs.items() if v}
+    def dispatch_inputs(self, agent: "Agent") -> dict:
+        """Implementation on the agent's default model; the review and security pass as a fresh session on its strong model."""
+        return {"agent_cli": agent.cli, "agent_model": agent.model, "review_cli": agent.cli, "review_model": agent.strong}
 
-    def verify_dispatch_inputs(self, version: str = "") -> dict:
-        """Inputs for verify-release.yml: version plus the verification tool/model from apps#532."""
-        pairs = {"version": version, "agent_cli": self.verify_cli, "agent_model": self.verify_model}
+    def verify_dispatch_inputs(self, agent: "Agent", version: str = "") -> dict:
+        """Inputs for verify-release.yml: version plus the tool and the strong model of the chosen agent."""
+        pairs = {"version": version, "agent_cli": agent.cli, "agent_model": agent.strong}
         return {k: v for k, v in pairs.items() if v}
 
     @classmethod
@@ -74,17 +68,7 @@ class Config:
         if raw not in ("1", "2"):
             raise BoardError("AGENT_PARALLEL must be 1 or 2.")
         runner_repo = (env.get("AGENT_REPO") or "").strip().removeprefix("https://github.com/").strip("/")
-        choice = {}
-        for key in ("AGENT_CLI", "AGENT_REVIEW_CLI", "AGENT_VERIFY_CLI"):
-            value = (env.get(key) or "").strip().lower()
-            if value not in ("", "claude", "agy"):
-                raise BoardError(f"{key} must be claude or agy.")
-            choice[key] = value
-        for key in ("AGENT_MODEL", "AGENT_REVIEW_MODEL", "AGENT_VERIFY_MODEL"):
-            value = (env.get(key) or "").strip()
-            if value and not MODEL_NAME.match(value):
-                raise BoardError(f"{key} has characters that are not allowed.")
-            choice[key] = value
+        pool, notice = pool_from_env(env)
         verify_raw = (env.get("VERIFY_ENABLED") or "true").strip().lower()
         if verify_raw in ("true", "on", "1"):
             verify_enabled = True
@@ -94,15 +78,191 @@ class Config:
             raise BoardError("VERIFY_ENABLED must be true or false.")
         api_base_url = (env.get("AUTOMATON_API_URL") or env.get("API_BASE_URL") or "").strip().rstrip("/")
         return cls(token, match.group(1), int(match.group(2)), repos, int(raw), runner_repo,
-                   choice["AGENT_CLI"], choice["AGENT_MODEL"], choice["AGENT_REVIEW_CLI"], choice["AGENT_REVIEW_MODEL"],
-                   choice["AGENT_VERIFY_CLI"], choice["AGENT_VERIFY_MODEL"],
-                   verify_enabled, api_base_url, (env.get("APP_AUTOMATON_API_KEY") or "").strip())
+                   pool, notice, verify_enabled, api_base_url, (env.get("APP_AUTOMATON_API_KEY") or "").strip())
 
     def full(self, repo: str) -> str:
         return repo if "/" in repo else f"{self.owner}/{repo}"
 
 
 MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$")
+CLIS = ("claude", "agy")
+TOOL_NAMES = {"claude": "Claude Code", "agy": "Antigravity"}
+CLAUDE_ALIASES = ("sonnet", "opus", "haiku")
+DEFAULT_POOL = "claude:sonnet:opus"
+LIMITS_VARIABLE = "AGENT_LIMITS"  # a repository variable on the home repository: {"claude": <epoch seconds the limit ends>}
+LEGACY_KEYS = ("AGENT_CLI", "AGENT_MODEL", "AGENT_REVIEW_CLI", "AGENT_REVIEW_MODEL", "AGENT_FALLBACK_CLI", "AGENT_FALLBACK_MODEL",
+               "AGENT_VERIFY_CLI", "AGENT_VERIFY_MODEL")
+
+
+@dataclass(frozen=True)
+class Agent:
+    cli: str
+    model: str
+    strong: str
+
+
+def parse_pool(raw: str) -> list:
+    """AGENT_POOL: agents in order of preference, separated by commas or spaces, each cli:model:strong (for example claude:sonnet:opus)."""
+    agents = []
+    for item in (raw or "").replace(",", " ").split():
+        parts = item.split(":")
+        if len(parts) != 3 or not all(parts):
+            raise BoardError(f"AGENT_POOL entry {item!r} must look like cli:model:strong, for example claude:sonnet:opus.")
+        cli, model, strong = parts[0].lower(), parts[1], parts[2]
+        if cli not in CLIS:
+            raise BoardError(f"AGENT_POOL entry {item!r}: the tool must be claude or agy.")
+        for name in (model, strong):
+            if not MODEL_NAME.match(name):
+                raise BoardError(f"AGENT_POOL entry {item!r} has characters that are not allowed.")
+            if cli == "claude" and name not in CLAUDE_ALIASES and not name.startswith("claude-"):
+                raise BoardError(f"AGENT_POOL entry {item!r}: {name} is not a Claude model.")
+            if cli == "agy" and name in CLAUDE_ALIASES:
+                raise BoardError(f"AGENT_POOL entry {item!r}: {name} is a Claude alias, not an agy model.")
+        if any(a.cli == cli for a in agents):
+            raise BoardError(f"AGENT_POOL lists {cli} twice; each tool is one agent.")
+        agents.append(Agent(cli, model, strong))
+    return agents
+
+
+def pool_from_env(env) -> tuple:
+    """(pool, notice). AGENT_POOL wins. Without it, an install that still has the old AGENT_CLI, AGENT_MODEL, AGENT_REVIEW_* settings
+    gets an equivalent pool of one agent and a notice; the fallback and verify settings are dropped. Nothing set: Claude Code on sonnet/opus."""
+    raw = (env.get("AGENT_POOL") or "").strip()
+    old = [k for k in LEGACY_KEYS if (env.get(k) or "").strip()]
+    if raw:
+        return parse_pool(raw), (("The old settings " + ", ".join(old) + " are ignored; remove them.") if old else "")
+    if not old:
+        return parse_pool(DEFAULT_POOL), ""
+    cli = (env.get("AGENT_CLI") or "claude").strip().lower()
+    model = (env.get("AGENT_MODEL") or "").strip() or ("sonnet" if cli == "claude" else "")
+    review_cli = (env.get("AGENT_REVIEW_CLI") or cli).strip().lower()
+    strong = (env.get("AGENT_REVIEW_MODEL") or "").strip() if review_cli == cli else ""
+    strong = strong or ("opus" if cli == "claude" else model)
+    try:
+        pool = parse_pool(f"{cli}:{model}:{strong}")
+    except BoardError:
+        return parse_pool(DEFAULT_POOL), f"The old agent settings could not be migrated; using AGENT_POOL={DEFAULT_POOL}. Set AGENT_POOL in this app's Settings."
+    return pool, f"Migrated from {', '.join(old)} to AGENT_POOL={cli}:{model}:{strong}. Set AGENT_POOL in this app's Settings and remove the old settings."
+
+
+_LIMIT_WORDS = re.compile(r"usage limit|(5-hour|weekly|session) limit reached|hit your limit|reached your .{0,30}limit|out of (extra )?usage", re.I)
+_LIMIT_EPOCH = re.compile(r"usage limit reached\|(\d{9,11})", re.I)
+_LIMIT_CLOCK = re.compile(r"resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", re.I)
+
+
+MAX_LIMIT = 7 * 86400  # no note can hold an agent back for longer than a week
+
+
+def claude_limit(text: str, now: float):
+    """Claude Code's output: None unless it says a usage limit was hit, else the epoch second the limit ends. Understands
+    "Claude AI usage limit reached|<epoch>" and "... limit ... resets 4pm" (clock times are UTC, the runner's zone);
+    a limit message without a time counts as one hour."""
+    text = text or ""
+    if not _LIMIT_WORDS.search(text):
+        return None
+    match = _LIMIT_EPOCH.search(text)
+    if match:
+        return min(float(match.group(1)), now + MAX_LIMIT)
+    match = _LIMIT_CLOCK.search(text)
+    if match:
+        hour, minute, ampm = int(match.group(1)), int(match.group(2) or 0), (match.group(3) or "").lower()
+        if ampm == "pm" and hour < 12:
+            hour += 12
+        elif ampm == "am" and hour == 12:
+            hour = 0
+        if hour < 24 and minute < 60:
+            until = int(now // 86400) * 86400 + hour * 3600 + minute * 60
+            return float(until if until > now else until + 86400)
+    return float(now + 3600)
+
+
+ADAPTERS = {"claude": claude_limit}  # a tool without an adapter is always available
+
+
+def tool_limit(cli: str, text: str, now: float):
+    adapter = ADAPTERS.get(cli)
+    return adapter(text, now) if adapter else None
+
+
+def read_limits(gh, config) -> dict:
+    """{cli: epoch seconds} from the AGENT_LIMITS variable of the home repository; a missing or damaged variable is no limits."""
+    try:
+        data = gh.get(f"/repos/{config.full(HOME_REPO)}/actions/variables/{LIMITS_VARIABLE}") or {}
+        raw = json.loads(data.get("value") or "{}")
+    except (BoardError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {k: float(v) for k, v in raw.items() if k in CLIS and isinstance(v, (int, float))}
+
+
+def write_limits(gh, config, limits: dict) -> None:
+    base = f"/repos/{config.full(HOME_REPO)}/actions/variables"
+    body = {"name": LIMITS_VARIABLE, "value": json.dumps({k: int(v) for k, v in sorted(limits.items())})}
+    try:
+        gh.request("PATCH", f"{base}/{LIMITS_VARIABLE}", body)
+    except BoardError as error:
+        if "HTTP 404" not in str(error):
+            raise
+        gh.request("POST", base, body)
+
+
+def choose_agent(config, limits: dict, now: float):
+    """(the first agent of the pool that is not limited, None), or (None, the earliest time one of them is free again)."""
+    soonest = None
+    for agent in config.pool:
+        until = limits.get(agent.cli, 0)
+        if until <= now:
+            return agent, None
+        soonest = until if soonest is None else min(soonest, until)
+    return None, soonest
+
+
+def limit_states(config, limits: dict, now: float) -> list:
+    """For the Overview: one row per agent, available or limited until a time."""
+    return [{"cli": a.cli, "name": TOOL_NAMES.get(a.cli, a.cli), "model": a.model, "strong": a.strong,
+             "limitedUntil": limits[a.cli] if limits.get(a.cli, 0) > now else None} for a in config.pool]
+
+
+def limit_message(config, until: float, then: str = "nothing picked") -> str:
+    from datetime import datetime, timezone
+    stamp = datetime.fromtimestamp(until, timezone.utc).strftime("%H:%M")
+    if len(config.pool) == 1:
+        return f"{TOOL_NAMES.get(config.pool[0].cli, config.pool[0].cli)}: limited until {stamp} UTC; {then}."
+    return f"Every agent in the pool is limited; the first is free at {stamp} UTC; {then}."
+
+
+def learn_limits(gh, config, board: dict, now: float) -> dict:
+    """Reads the failure notes of failed cards for a usage limit, saves when it ends and puts the card back (agent:failed removed) so it
+    runs again once an agent is free. Returns the limits in force."""
+    limits = read_limits(gh, config)
+    changed = False
+    for card in board["cards"]:
+        if card["short"] not in config.repos or not card["open"] or "agent:failed" not in card["labels"] or card["status"] not in (READY, RUNNING):
+            continue
+        note = failure_comment(card)
+        if not note or (note.get("author") or {}).get("login") not in TRUSTED_LOGINS:
+            continue  # the repository is public: only the workflow's own note may say an agent is limited
+        for agent in config.pool:
+            until = tool_limit(agent.cli, note.get("body") or "", now)
+            if until is None:
+                continue
+            if until > limits.get(agent.cli, 0):
+                limits[agent.cli], changed = until, True
+            try:
+                gh.request("DELETE", f"/repos/{card['repo']}/issues/{card['number']}/labels/agent:failed")
+                card["labels"] = [x for x in card["labels"] if x != "agent:failed"]
+                if card["status"] != READY:
+                    move(gh, board, card, READY)
+            except BoardError:
+                pass
+            break
+    if changed:
+        try:
+            write_limits(gh, config, limits)
+        except BoardError:
+            pass
+    return limits
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -532,12 +692,12 @@ def running_issues(gh: GitHub, config: Config) -> list:
     return found
 
 
-def start(gh: GitHub, config: Config, board: dict, card: dict, branch: str = "") -> None:
+def start(gh: GitHub, config: Config, board: dict, card: dict, agent: Agent, branch: str = "") -> None:
     """Starts a run for a card of any repository by dispatching agent-issue.yml in the home repository, then moves it to Running.
     No label marks it: a queued or running agent-issue.yml run is what keeps the slot taken."""
     path = f"/repos/{config.full(HOME_REPO)}/actions/workflows/agent-issue.yml/dispatches"
     base = {"repo": card["repo"], "number": str(card["number"])}
-    extra = config.dispatch_inputs()
+    extra = config.dispatch_inputs(agent)
     if branch:
         extra["branch"] = branch
     try:
@@ -569,7 +729,13 @@ def retry(gh: GitHub, config: Config, repo: str, number: int) -> str:
         if card["status"] != READY:
             move(gh, board, card, READY)
         return "Another run is going; the card is back in Ready for agents and starts when it ends."
-    start(gh, config, board, card)
+    import time
+    agent, until = choose_agent(config, read_limits(gh, config), time.time())
+    if not agent:
+        if card["status"] != READY:
+            move(gh, board, card, READY)
+        return limit_message(config, until, "the card waits in Ready for agents")
+    start(gh, config, board, card, agent)
     return "Started."
 
 
@@ -681,6 +847,13 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
     if len(taken) >= config.parallel:
         result["message"] = "An agent:go issue is open; nothing to pick."
         return result
+    import time
+    now = time.time()
+    limits = learn_limits(gh, config, board, now)
+    agent, until = choose_agent(config, limits, now)
+    if not agent:
+        result["message"] = limit_message(config, until)
+        return result
     running_areas = {a for a in (area(c) for c in board["cards"] if (c["repo"], c["number"]) in taken) if a}
     for card in board["cards"]:
         if card["status"] not in (REVIEW, READY) or card["short"] not in config.repos or not card["open"]:
@@ -703,7 +876,7 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
             continue
         if taken and (not area(card) or area(card) in running_areas):
             continue
-        start(gh, config, board, card, branch=pr.get("headRefName") or "")
+        start(gh, config, board, card, agent, branch=pr.get("headRefName") or "")
         result["picked"] = f"{card['repo']}#{card['number']}"
         result["message"] = f"Picked {result['picked']} (PR #{pr['number']} needs changes)."
         return result
@@ -736,7 +909,7 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
             continue
         if taken and (not area(card) or area(card) in running_areas):
             continue  # a second run starts only in another area than the one running
-        start(gh, config, board, card)
+        start(gh, config, board, card, agent)
         result["picked"] = f"{card['repo']}#{card['number']}"
         result["message"] = f"Picked {result['picked']}."
         return result
@@ -797,8 +970,13 @@ def verify(gh: GitHub, config: Config, force: bool = False, get_version=None) ->
             return {"started": False, "version": "", "message": "Test server version is unknown."}
         if any(r.get("status") == "completed" and version in (r.get("display_title") or "") for r in runs):
             return {"started": False, "version": version, "message": f"Version {version} is already verified."}
+    import time
+    now = time.time()
+    agent, until = choose_agent(config, read_limits(gh, config), now)
+    if not agent:
+        return {"started": False, "version": version, "message": limit_message(config, until, "Verify is waiting")}
     path = f"/repos/{config.full(HOME_REPO)}/actions/workflows/verify-release.yml/dispatches"
-    inputs = config.verify_dispatch_inputs(version)
+    inputs = config.verify_dispatch_inputs(agent, version)
     try:
         gh.request("POST", path, {"ref": "main", "inputs": inputs})
     except BoardError as error:
@@ -862,6 +1040,8 @@ def snapshot(gh: GitHub, config: Config, now: float | None = None) -> dict:
     board = load_board(gh, config)
     mine = [c for c in board["cards"] if c["short"] in config.repos and c["open"]]
     taken = set(running_issues(gh, config))
+    limits = read_limits(gh, config)
+    agent_now = choose_agent(config, limits, now)[0]
 
     def brief(card, **extra):
         return dict({"repo": card["repo"], "short": card["short"], "number": card["number"], "title": card["title"], "url": card["url"],
@@ -905,7 +1085,9 @@ def snapshot(gh: GitHub, config: Config, now: float | None = None) -> dict:
         "records": records[:40],
         "tools": tool_summary(records[:40]),
         "usage": tool_usage(records, now),
-        "agent": {"tool": config.agent_cli or "claude", "model": config.agent_model},
+        "agent": {"tool": agent_now.cli if agent_now else config.pool[0].cli, "model": agent_now.model if agent_now else config.pool[0].model},
+        "pool": limit_states(config, limits, now),
+        "poolNotice": config.pool_notice,
         "now": now,
         "running": [brief(c, status=c["status"], started=_ts(next((r for r in runs if r["endedAt"] is None), {}).get("startedAt")),
                           runId=_run_for(c, runs, len(taken)))

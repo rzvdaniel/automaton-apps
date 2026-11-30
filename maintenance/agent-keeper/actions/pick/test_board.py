@@ -1,4 +1,5 @@
 import re
+import json
 import unittest
 
 import board
@@ -131,14 +132,14 @@ class PickTests(unittest.TestCase):
         self.assertEqual(out["picked"], "rzvdaniel/automaton#1")
         self.assertIn(("move", "I1", "o-Running"), gh.calls)
         self.assertEqual(gh.calls[0][1], "/repos/rzvdaniel/automaton/actions/workflows/agent-issue.yml/dispatches")
-        self.assertEqual(gh.calls[0][2], {"ref": "main", "inputs": {"repo": "rzvdaniel/automaton", "number": "1"}})
+        self.assertEqual(gh.calls[0][2], {"ref": "main", "inputs": {"repo": "rzvdaniel/automaton", "number": "1", "agent_cli": "claude", "agent_model": "sonnet", "review_cli": "claude", "review_model": "opus"}})
         self.assertFalse([c for c in gh.calls if "/labels" in c[1]])
 
     def test_other_repo_is_dispatched_before_it_moves_to_running(self):
         gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
         board.pick_up(gh, cfg())
         self.assertEqual(gh.calls[0][1], "/repos/rzvdaniel/automaton/actions/workflows/agent-issue.yml/dispatches")
-        self.assertEqual(gh.calls[0][2]["inputs"], {"repo": "rzvdaniel/automaton-apps", "number": "5"})
+        self.assertEqual(gh.calls[0][2]["inputs"], {"repo": "rzvdaniel/automaton-apps", "number": "5", "agent_cli": "claude", "agent_model": "sonnet", "review_cli": "claude", "review_model": "opus"})
         self.assertEqual(gh.calls[1], ("move", "I5", "o-Running"))
         self.assertFalse([c for c in gh.calls if "/labels" in c[1]])
 
@@ -169,20 +170,20 @@ class PickTests(unittest.TestCase):
         out = board.pick_up(gh, cfg(), ignore_run="78")
         self.assertEqual(out["picked"], "")
 
-    def test_agent_choice_goes_as_dispatch_inputs(self):
+    def test_agent_pool_goes_as_dispatch_inputs(self):
         gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
-        board.pick_up(gh, cfg(agent_cli="agy", agent_model="m-1", review_cli="claude"))
+        board.pick_up(gh, Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": "agy:m-1:m-2"}))
         self.assertEqual(gh.calls[0][2]["inputs"], {"repo": "rzvdaniel/automaton-apps", "number": "5",
-                                                    "agent_cli": "agy", "agent_model": "m-1", "review_cli": "claude"})
+                                                    "agent_cli": "agy", "agent_model": "m-1", "review_cli": "agy", "review_model": "m-2"})
 
-    def test_choice_inputs_the_workflow_does_not_know_fall_back(self):
+    def test_inputs_the_workflow_does_not_know_fall_back(self):
         class Refuses(Fake):
             def request(self, method, path, body=None):
                 super().request(method, path, body)
                 if "dispatches" in path and len(body["inputs"]) > 2:
                     raise board.BoardError("GitHub answered HTTP 422 for POST x.")
         gh = Refuses([card(5, repo="rzvdaniel/automaton-apps")])
-        board.pick_up(gh, cfg(agent_cli="agy"))
+        board.pick_up(gh, cfg())
         self.assertEqual(gh.calls[1][2]["inputs"], {"repo": "rzvdaniel/automaton-apps", "number": "5"})
 
     def test_ignored_run_input_is_digits_only(self):
@@ -192,13 +193,81 @@ class PickTests(unittest.TestCase):
         for raw in ("", "{}", "not json", '{"ignore_run": "1; rm"}', '{"ignore_run": null}', "[]"):
             self.assertEqual(main.ignored_run(raw), "")
 
-    def test_agent_choice_is_validated(self):
+    def test_pool_is_validated(self):
         env = {"AGENT_GH_TOKEN": "t"}
-        with self.assertRaises(board.BoardError):
-            Config.from_env({**env, "AGENT_CLI": "bash"})
-        with self.assertRaises(board.BoardError):
-            Config.from_env({**env, "AGENT_MODEL": "a b;rm"})
-        self.assertEqual(Config.from_env({**env, "AGENT_CLI": "AGY"}).agent_cli, "agy")
+        for bad in ("bash:a:b", "claude:sonnet", "claude:sonnet:gemini-4", "agy:sonnet:x", "claude:a b:opus", "claude:sonnet:opus,claude:haiku:opus"):
+            with self.assertRaises(board.BoardError, msg=bad):
+                Config.from_env({**env, "AGENT_POOL": bad})
+        c = Config.from_env({**env, "AGENT_POOL": "Claude:sonnet:opus agy:gemini-4:gemini-4-high"})
+        self.assertEqual([a.cli for a in c.pool], ["claude", "agy"])
+        self.assertEqual(Config.from_env(env).pool, board.parse_pool("claude:sonnet:opus"))
+
+    def test_old_settings_migrate_to_a_pool(self):
+        c = Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_CLI": "claude", "AGENT_MODEL": "haiku", "AGENT_REVIEW_MODEL": "claude-opus-4", "AGENT_VERIFY_CLI": "agy"})
+        self.assertEqual(c.pool, [board.Agent("claude", "haiku", "claude-opus-4")])
+        self.assertIn("Migrated from AGENT_CLI, AGENT_MODEL, AGENT_REVIEW_MODEL, AGENT_VERIFY_CLI", c.pool_notice)
+        c = Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": "claude:sonnet:opus", "AGENT_CLI": "agy"})
+        self.assertEqual(c.pool, [board.Agent("claude", "sonnet", "opus")])
+        self.assertIn("ignored", c.pool_notice)
+        self.assertEqual(Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_CLI": "agy", "AGENT_MODEL": "gemini-4"}).pool, [board.Agent("agy", "gemini-4", "gemini-4")])
+
+    def test_claude_limit_adapter(self):
+        now = board._ts("2026-11-30T11:20:00Z")
+        self.assertIsNone(board.claude_limit("all fine, 5 tests passed", now))
+        self.assertEqual(board.claude_limit("Claude AI usage limit reached|%d" % (now + 7200), now), now + 7200)
+        self.assertEqual(board.claude_limit("You've hit your limit \u00b7 resets 4pm", now), board._ts("2026-11-30T16:00:00Z"))
+        self.assertEqual(board.claude_limit("5-hour limit reached, resets 9:30am", now), board._ts("2026-12-01T09:30:00Z"))
+        self.assertEqual(board.claude_limit("Usage limit reached", now), now + 3600)
+
+    def test_limited_agent_blocks_pick_up_and_the_next_one_takes_over(self):
+        import time
+        until = time.time() + 3600
+        class Limited(Fake):
+            def get(self, path):
+                if path.endswith("/actions/variables/AGENT_LIMITS"):
+                    return {"value": json.dumps({"claude": until})}
+                return super().get(path)
+        one = Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": "claude:sonnet:opus"})
+        gh = Limited([card(1)])
+        out = board.pick_up(gh, one)
+        self.assertEqual(out["picked"], "")
+        self.assertIn("Claude Code: limited until", out["message"])
+        self.assertFalse([c for c in gh.calls if "dispatches" in c[1]])
+        two = Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": "claude:sonnet:opus agy:gemini-4:gemini-4-high"})
+        gh = Limited([card(1)])
+        self.assertEqual(board.pick_up(gh, two)["picked"], "rzvdaniel/automaton#1")
+        self.assertEqual(gh.calls[0][2]["inputs"]["agent_cli"], "agy")
+        self.assertEqual(gh.calls[0][2]["inputs"]["review_model"], "gemini-4-high")
+        self.assertEqual([a["limitedUntil"] for a in board.limit_states(two, {"claude": until}, time.time())], [until, None])
+
+    def test_an_expired_limit_lets_the_next_card_start(self):
+        import time
+        class Past(Fake):
+            def get(self, path):
+                if path.endswith("/actions/variables/AGENT_LIMITS"):
+                    return {"value": json.dumps({"claude": time.time() - 5})}
+                return super().get(path)
+        self.assertEqual(board.pick_up(Past([card(1)]), cfg())["picked"], "rzvdaniel/automaton#1")
+
+    def test_a_limit_in_a_failure_note_is_saved_and_the_card_goes_back(self):
+        import time
+        note = {"body": "Agent run failed: Claude AI usage limit reached|%d" % (time.time() + 7200), "url": "c", "createdAt": "2026-11-30T11:20:00Z", "author": {"login": "rzvdaniel-bot"}}
+        note["body"] = "Agent run ended: " + note["body"]
+        gh = Fake([card(1, labels=["agent:failed"], comments=[note]), card(2)])
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["picked"], "")
+        self.assertIn("limited until", out["message"])
+        saved = [c for c in gh.calls if c[0] in ("POST", "PATCH") and "variables" in c[1]]
+        self.assertTrue(saved)
+        self.assertIn(("DELETE", "/repos/rzvdaniel/automaton/issues/1/labels/agent:failed", None), gh.calls)
+
+    def test_a_stranger_cannot_set_a_limit_and_an_epoch_is_capped(self):
+        note = {"body": "Agent run x: usage limit reached|99999999999", "url": "c", "createdAt": "2026-11-30T11:20:00Z", "author": {"login": "stranger"}}
+        gh = Fake([card(1, labels=["agent:failed"], comments=[note]), card(2)])
+        self.assertEqual(board.pick_up(gh, cfg())["picked"], "rzvdaniel/automaton#2")
+        self.assertFalse([c for c in gh.calls if "variables" in c[1]])
+        self.assertEqual(board.claude_limit("Claude AI usage limit reached|99999999999", 1000.0), 1000.0 + board.MAX_LIMIT)
+        self.assertIsNone(board.claude_limit("GitHub API rate limit reached, retry later", 0))
 
     def test_nothing_while_an_agent_go_issue_is_open(self):
         gh = Fake([card(1)], taken=[("rzvdaniel/automaton", 9)])
@@ -501,7 +570,7 @@ class NeedsChangesTests(unittest.TestCase):
         self.assertEqual(out["picked"], "rzvdaniel/automaton#1876")
         dispatches = [c for c in gh.calls if c[0] == "POST" and "dispatches" in c[1]]
         self.assertEqual(len(dispatches), 1)
-        self.assertEqual(dispatches[0][2]["inputs"], {"repo": "rzvdaniel/automaton", "number": "1876", "branch": "fix/1876"})
+        self.assertEqual(dispatches[0][2]["inputs"], {"repo": "rzvdaniel/automaton", "number": "1876", "branch": "fix/1876", "agent_cli": "claude", "agent_model": "sonnet", "review_cli": "claude", "review_model": "opus"})
         self.assertFalse([c for c in gh.calls if c[0] == "POST" and "/labels" in c[1]])
         self.assertIn(("move", "I1876", "o-Running"), gh.calls)
 
@@ -687,12 +756,12 @@ class VerifyTests(unittest.TestCase):
             "closedByPullRequestsReferences": {"nodes": []}, "timelineItems": {"nodes": []}, "labelEvents": {"nodes": []},
         }}
         gh, calls = self._gh(cards=[card], v_runs=[{"status": "completed", "conclusion": "success", "display_title": "1.2.2"}])
-        c = board.Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_VERIFY_CLI": "agy", "AGENT_VERIFY_MODEL": "sonnet"})
+        c = board.Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": "agy:gemini-4:gemini-4-high"})
         res = board.verify(gh, c, get_version=lambda: "1.2.3")
         self.assertTrue(res["started"])
         self.assertEqual(res["version"], "1.2.3")
         self.assertEqual(calls[0][1], "/repos/rzvdaniel/automaton/actions/workflows/verify-release.yml/dispatches")
-        self.assertEqual(calls[0][2]["inputs"], {"version": "1.2.3", "agent_cli": "agy", "agent_model": "sonnet"})
+        self.assertEqual(calls[0][2]["inputs"], {"version": "1.2.3", "agent_cli": "agy", "agent_model": "gemini-4-high"})
 
     def test_verify_skips_already_verified_unless_forced(self):
         card = {"id": "I1", "status": {"name": "Verify"}, "content": {
@@ -739,7 +808,7 @@ class VerifyTests(unittest.TestCase):
         c = board.Config.from_env({"AGENT_GH_TOKEN": "t"})
         res = board.verify(gh, c, force=True, get_version=lambda: "v1")
         self.assertTrue(res["started"])
-        self.assertEqual([b["inputs"] for b in calls], [{"version": "v1"}, {}])
+        self.assertEqual([b["inputs"] for b in calls], [{"version": "v1", "agent_cli": "claude", "agent_model": "opus"}, {"version": "v1"}, {}])
 
     def test_server_version_reads_authenticated_health(self):
         import json as _json, threading
