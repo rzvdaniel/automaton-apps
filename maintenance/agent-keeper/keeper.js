@@ -143,12 +143,12 @@
     if (v.waiting === "pick") body += '<p class="a-muted small">Pick up is waiting for release verification.</p>';
     if (run) {
       var rel = link(run.url, run.release || "verify-release");
-      body += '<div class="row"><span class="row__name">' + rel + '</span><span class="a-muted small tn">' + esc(run.status) + (run.startedAt ? " · " + esc(when(run.startedAt)) : "") + "</span></div>";
+      body += '<div class="mrow"><span>' + rel + '</span><span class="a-muted small tn">' + esc(run.status) + (run.startedAt ? " · " + esc(when(run.startedAt)) : "") + "</span></div>";
     } else if (v.enabled && !v.waiting) {
       body += '<p class="a-muted small">No verification runs yet.</p>';
     }
-    var btn = state.admin ? '<button class="a-btn a-btn--secondary" id="verify-now" type="button">Verify now</button>' : "";
-    return '<div class="a-card"><div class="a-card__head"><h2 class="a-card__title">Release verification</h2><div class="row">' +
+    var btn = state.admin ? '<button class="a-btn" id="verify-now" type="button">Verify now</button>' : "";
+    return '<div class="a-card"><div class="a-card__head"><h2 class="a-card__title">Release verification</h2><div class="btns" style="margin-top:0">' +
       '<span class="a-pill ' + pillCls + '">' + esc(pillText) + "</span>" + btn + "</div></div>" + body + "</div>";
   }
 

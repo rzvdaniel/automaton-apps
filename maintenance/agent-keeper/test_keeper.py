@@ -20,6 +20,33 @@ def settings(**extra):
     return keeper.Settings(dict(BASE, **extra))
 
 
+class VerifySettingsTests(unittest.TestCase):
+    def test_config_forwards_verify_settings(self):
+        app = main.Keeper(dict(BASE, AGENT_GH_TOKEN="x" * 20, VERIFY_ENABLED="false", AUTOMATON_APP_DATA_DIR=tempfile.mkdtemp()))
+        c = app.config()
+        self.assertFalse(c.verify_enabled)
+        self.assertEqual((c.api_base_url, c.api_key), ("http://api.test", "key"))
+
+    def test_bad_verify_enabled_is_rejected(self):
+        with self.assertRaises(keeper.ConfigError):
+            settings(VERIFY_ENABLED="maybe")
+
+    def test_verify_action_board_is_a_copy_of_pick(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        read = lambda d: open(os.path.join(here, "actions", d, "board.py"), "rb").read()
+        self.assertEqual(read("verify"), read("pick"))
+
+    def test_verify_action_runs_from_its_own_folder(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("main.py", "board.py"):
+                with open(os.path.join(tmp, name), "wb") as f:
+                    f.write(open(os.path.join(here, "actions", "verify", name), "rb").read())
+            out = subprocess.run(["python3", os.path.join(tmp, "main.py")], capture_output=True, text=True, env={"PATH": os.environ["PATH"]})
+        self.assertNotIn("ModuleNotFoundError", out.stderr)
+        self.assertIn("AGENT_GH_TOKEN", out.stderr)
+
+
 class SettingsTests(unittest.TestCase):
     def test_defaults_and_url(self):
         s = settings()

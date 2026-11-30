@@ -580,6 +580,45 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual(board.server_version("file:///etc/passwd"), "")
         self.assertEqual(board.server_version("ftp://example.com"), "")
 
+    def test_422_falls_back_to_empty_inputs(self):
+        gh, calls = self._gh()
+        def request(method, path, body=None):
+            calls.append(body)
+            if body["inputs"]:
+                raise board.BoardError("HTTP 422")
+            return {}
+        gh.request = request
+        c = board.Config.from_env({"AGENT_GH_TOKEN": "t"})
+        res = board.verify(gh, c, force=True, get_version=lambda: "v1")
+        self.assertTrue(res["started"])
+        self.assertEqual([b["inputs"] for b in calls], [{"version": "v1"}, {}])
+
+    def test_server_version_reads_authenticated_health(self):
+        import json as _json, threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        seen = []
+
+        class H(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("Authorization")))
+                body = _json.dumps({"server": {"version": "0.2.200"}}).encode()
+                self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+        srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{srv.server_port}"
+        try:
+            self.assertEqual(board.server_version(base, "k"), "0.2.200")
+            self.assertEqual(board.server_version(base, ""), "")
+        finally:
+            srv.shutdown()
+        self.assertEqual(seen, [("/api/server/health", "Bearer k")])
+
+    def test_config_reads_api_key(self):
+        self.assertEqual(board.Config.from_env({"AGENT_GH_TOKEN": "t", "APP_AUTOMATON_API_KEY": " k "}).api_key, "k")
+
 
 if __name__ == "__main__":
     unittest.main()

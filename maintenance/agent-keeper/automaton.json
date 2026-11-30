@@ -12,7 +12,8 @@
       }
     ],
     "permissions": [
-      "runner:host-exec"
+      "runner:host-exec",
+      "server:read"
     ],
     "build": {
       "image": "python:3.12-slim",

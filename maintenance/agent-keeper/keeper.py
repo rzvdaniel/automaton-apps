@@ -61,6 +61,9 @@ class Settings:
         if self.parallel not in ("1", "2"):
             raise ConfigError("AGENT_PARALLEL must be 1 or 2")
         self.gh_token = env.get("AGENT_GH_TOKEN", "").strip()
+        self.verify_enabled = (env.get("VERIFY_ENABLED", "").strip().lower() or "true")
+        if self.verify_enabled not in ("true", "false", "on", "off", "1", "0"):
+            raise ConfigError("VERIFY_ENABLED must be true or false")
         self.agent_choice = {}
         for cli_key, model_key in AGENT_ROLES:
             cli = env.get(cli_key, "").strip().lower()

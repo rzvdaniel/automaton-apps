@@ -76,6 +76,8 @@ class Keeper:
     def config(self):
         return board.Config.from_env({"AGENT_GH_TOKEN": self.settings.gh_token, "AGENT_BOARD": self.settings.board, "AGENT_REPOS": self.settings.repos,
                                       "AGENT_PARALLEL": self.settings.parallel, "AGENT_REPO": self.settings.repo,
+                                      "VERIFY_ENABLED": self.settings.verify_enabled, "AUTOMATON_API_URL": self.settings.api_base_url,
+                                      "APP_AUTOMATON_API_KEY": self.settings.api_key,
                                       **self.settings.agent_choice})
 
     def cached(self, name: str, ttl: float, make):

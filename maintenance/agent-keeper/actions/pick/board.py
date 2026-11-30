@@ -46,6 +46,7 @@ class Config:
     verify_model: str = ""
     verify_enabled: bool = True
     api_base_url: str = ""
+    api_key: str = ""
 
     def dispatch_inputs(self) -> dict:
         """Only the choices that are set; agent-issue.yml falls back to its repo variables for the rest."""
@@ -95,7 +96,7 @@ class Config:
         return cls(token, match.group(1), int(match.group(2)), repos, int(raw), runner_repo,
                    choice["AGENT_CLI"], choice["AGENT_MODEL"], choice["AGENT_REVIEW_CLI"], choice["AGENT_REVIEW_MODEL"],
                    choice["AGENT_VERIFY_CLI"], choice["AGENT_VERIFY_MODEL"],
-                   verify_enabled, api_base_url)
+                   verify_enabled, api_base_url, (env.get("APP_AUTOMATON_API_KEY") or "").strip())
 
     def full(self, repo: str) -> str:
         return repo if "/" in repo else f"{self.owner}/{repo}"
@@ -609,25 +610,33 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None) -> dict:
     return result
 
 
-def server_version(api_base_url: str) -> str:
-    """Installed version reported by the Automaton server's /health endpoint, or empty string."""
-    if not api_base_url or not api_base_url.startswith(("http://", "https://")):
+VERSION = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def server_version(api_base_url: str, api_key: str = "") -> str:
+    """Installed server version from the authenticated GET /api/server/health (needs server:read), or empty string."""
+    if not api_base_url or not api_key or not api_base_url.startswith(("http://", "https://")):
         return ""
     try:
-        req = Request(f"{api_base_url.rstrip('/')}/health", headers={"User-Agent": USER_AGENT})
+        req = Request(f"{api_base_url.rstrip('/')}/api/server/health",
+                      headers={"User-Agent": USER_AGENT, "Authorization": f"Bearer {api_key}", "Accept": "application/json"})
         with build_opener(_NoRedirect()).open(req, timeout=10) as response:
             data = json.loads(response.read(65536).decode("utf-8"))
-            return str(data.get("version") or "").strip() if isinstance(data, dict) else ""
     except (HTTPError, URLError, OSError, ValueError):
         return ""
+    server = data.get("server") if isinstance(data, dict) else None
+    version = str(server.get("version") or "").strip() if isinstance(server, dict) else ""
+    return version if VERSION.match(version) else ""
 
 
-def verify_runs(gh: GitHub, config: Config) -> list:
-    """Recent runs of verify-release.yml on HOME_REPO."""
+def verify_runs(gh: GitHub, config: Config, strict: bool = False) -> list:
+    """Recent runs of verify-release.yml on HOME_REPO; strict raises BoardError instead of answering empty."""
     try:
         listing = gh.get(f"/repos/{config.full(HOME_REPO)}/actions/workflows/verify-release.yml/runs?per_page=20") or {}
         return listing.get("workflow_runs") or []
     except BoardError:
+        if strict:
+            raise
         return []
 
 
@@ -640,12 +649,12 @@ def verify(gh: GitHub, config: Config, force: bool = False, get_version=None) ->
     """One pass of release verification: dispatch verify-release.yml when enabled, no agent:go runs, cards wait in Verify, and the installed version is not yet verified."""
     if not config.verify_enabled and not force:
         return {"started": False, "version": "", "message": "Verification off."}
-    if running_issues(gh, config):
+    if running_issues(gh, config) or active_workflow_runs(gh, config):
         return {"started": False, "version": "", "message": "An agent:go issue is open; Verify is waiting."}
-    runs = verify_runs(gh, config)
+    runs = verify_runs(gh, config, strict=True)
     if verify_running(runs):
         return {"started": False, "version": "", "message": "Release verification is already running."}
-    version = (get_version or (lambda: server_version(config.api_base_url)))()
+    version = (get_version or (lambda: server_version(config.api_base_url, config.api_key)))()
     if not force:
         board = load_board(gh, config)
         if not any(c["status"] == REVIEW and c["short"] in config.repos and c["open"] for c in board["cards"]):
@@ -661,7 +670,15 @@ def verify(gh: GitHub, config: Config, force: bool = False, get_version=None) ->
     except BoardError as error:
         if "HTTP 422" not in str(error) or not inputs:
             raise
-        gh.request("POST", path, {"ref": "main", "inputs": {"version": version} if version else {}})
+        for fallback in ({"version": version} if version else {}, {}):
+            if fallback == inputs:
+                continue
+            try:
+                gh.request("POST", path, {"ref": "main", "inputs": fallback})
+                break
+            except BoardError as again:
+                if "HTTP 422" not in str(again) or not fallback:
+                    raise
     return {"started": True, "version": version, "message": f"Started verification for {version}." if version else "Started verification."}
 
 
@@ -736,8 +753,9 @@ def snapshot(gh: GitHub, config: Config, now: float | None = None) -> dict:
             "endedAt": _ts(last_v.get("updated_at")) if last_v.get("status") == "completed" else None,
             "url": last_v.get("html_url") or "",
         }
+    agent_busy = bool(taken) or any(r["endedAt"] is None for r in runs)
     has_verify_cards = any(c["status"] == REVIEW and c["short"] in config.repos and c["open"] for c in mine)
-    waiting = "pick" if v_active else ("verify" if (taken and config.verify_enabled and has_verify_cards) else None)
+    waiting = "pick" if v_active else ("verify" if (agent_busy and config.verify_enabled and has_verify_cards) else None)
     return {
         "records": records[:40],
         "tools": tool_summary(records[:40]),
