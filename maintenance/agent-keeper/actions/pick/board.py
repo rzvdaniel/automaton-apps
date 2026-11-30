@@ -389,7 +389,7 @@ def load_board(gh: GitHub, config: Config) -> dict:
             continue
         prs = {}
         for pr in (issue.get("closedByPullRequestsReferences") or {}).get("nodes") or []:
-            prs[pr["number"]] = pr
+            prs[pr["number"]] = dict(pr, closes=True)  # Closes/Fixes #N: only these (or the card's own branch) count as the work done
         for event in (issue.get("timelineItems") or {}).get("nodes") or []:
             pr = (event or {}).get("source") or {}
             if pr.get("number"):
@@ -852,9 +852,11 @@ NEXT_ROUND = re.compile(r"next round", re.I)
 
 
 def merged_pr_blocking(card: dict) -> dict | None:
-    """A merged pull request that already did the card's work, or None. A "next round" comment from the owner or the bot that is newer
+    """A merged pull request that already did the card's work (it closes the issue or is on the card's own agent/<N>- branch), or None. A "next round" comment from the owner or the bot that is newer
     than the merge means the work goes on, so then nothing blocks. A merge time that is unknown counts as older than any comment."""
-    merged = [p for p in card["prs"] if p.get("state") == "MERGED"]
+    own = f"agent/{card['number']}-"
+    merged = [p for p in card["prs"] if p.get("state") == "MERGED"
+              and (p.get("closes") or str(p.get("headRefName") or "").startswith(own))]  # a mention or "Part of #N" does not
     if not merged:
         return None
     pr = max(merged, key=lambda p: _ts(p.get("mergedAt")) or 0)
