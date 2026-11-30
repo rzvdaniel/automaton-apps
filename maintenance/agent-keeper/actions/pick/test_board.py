@@ -1,3 +1,4 @@
+import re
 import unittest
 
 import board
@@ -336,6 +337,86 @@ class AgentRunTests(unittest.TestCase):
         self.assertEqual(len(snap["records"]), 3)
         self.assertEqual(snap["tools"]["agy"]["runs"], 1)
         self.assertEqual(snap["agent"]["tool"], "claude")
+
+
+class PrPillTests(unittest.TestCase):
+    def test_pill_follows_the_pull_request_state(self):
+        self.assertIsNone(board.pr_pill(None))
+        self.assertEqual(board.pr_pill({"state": "OPEN"})["label"], "PR open")
+        merged = board.pr_pill({"state": "MERGED"})
+        self.assertEqual((merged["label"], merged["note"]), ("PR merged", "waits for the rest of the issue"))
+        self.assertEqual(board.pr_pill({"state": "CLOSED"})["label"], "PR closed")
+
+    def test_snapshot_marks_a_merged_pr_on_a_verify_card(self):
+        gh = Fake([card(5, "Verify", prs=[{"number": 9, "state": "MERGED", "url": "u"}]), card(6, "Verify", prs=[{"number": 10, "state": "OPEN"}])])
+        snap = board.snapshot(gh, cfg(), 1700000000)
+        self.assertEqual({c["number"]: c["prPill"]["label"] for c in snap["verify"]}, {5: "PR merged", 6: "PR open"})
+
+
+class OffBoardRunTests(unittest.TestCase):
+    NOW = board._ts("2026-11-30T12:00:00Z")
+
+    def setUp(self):
+        board._off_board_cache.clear()
+
+    def gh(self, cards=()):
+        test = self
+
+        class G(Fake):
+            graphql_calls = 0
+
+            def get(self, path):
+                if "/issues/comments" in path:
+                    if "/repos/rzvdaniel/automaton/" not in path:
+                        return []
+                    return [
+                        {"issue_url": "https://api.github.com/repos/rzvdaniel/automaton/issues/1941", "created_at": "2026-11-30T08:30:00Z",
+                         "body": "Agent run: tool claude, model sonnet, 25 min, fallback: no, exit 0."},
+                        {"issue_url": "https://api.github.com/repos/rzvdaniel/automaton/issues/1942", "created_at": "2026-11-30T07:30:00Z",
+                         "body": "Agent run: tool claude, model sonnet, 10 min, fallback: no, exit 1."},
+                        {"issue_url": "https://api.github.com/repos/rzvdaniel/automaton/issues/5", "created_at": "2026-11-30T07:00:00Z",
+                         "body": "Agent run: tool agy, model m, 5 min, fallback: no, exit 0."},
+                        {"issue_url": "https://api.github.com/repos/rzvdaniel/automaton/issues/1943", "created_at": "2026-11-30T06:00:00Z", "body": "unrelated chatter"},
+                    ]
+                return super().get(path)
+
+            def graphql(self, query, variables):
+                if "r0: repository(owner" in query:
+                    G.graphql_calls += 1
+                    pr = {"number": 1945, "url": "https://github.com/rzvdaniel/automaton/pull/1945", "state": "MERGED", "createdAt": "2026-11-30T08:20:00Z"}
+                    numbers = [int(n) for n in re.findall(r"issue\(number: (\d+)\)", query)]
+                    return {f"r{i}": {"issue": {"title": f"t{n}", "url": f"https://github.com/rzvdaniel/automaton/issues/{n}",
+                                                "closedByPullRequestsReferences": {"nodes": [pr] if n == 1941 else []}, "timelineItems": {"nodes": []}}}
+                            for i, n in enumerate(numbers)}
+                return super().graphql(query, variables)
+        return G(list(cards)), G
+
+    def test_runs_of_issues_that_left_the_board_count(self):
+        gh, G = self.gh([card(5)])  # #5 is still on the board: its record comes from the card, not twice
+        snap = board.snapshot(gh, cfg(), self.NOW)
+        by = {r["number"]: r for r in snap["records"]}
+        self.assertEqual(sorted(by), [1941, 1942])
+        self.assertEqual((by[1941]["result"], by[1941]["pr"]["number"], by[1941]["pr"]["state"]), ("success", 1945, "MERGED"))
+        self.assertEqual(by[1942]["result"], "failed")
+        self.assertEqual(snap["tools"]["claude"], {"runs": 2, "median": 17.5, "prs": 1, "fallbacks": 0})
+
+    def test_one_graphql_call_and_cached_for_ten_minutes(self):
+        gh, G = self.gh()
+        board.snapshot(gh, cfg(), self.NOW)
+        board.snapshot(gh, cfg(), self.NOW + 60)
+        self.assertEqual(G.graphql_calls, 1)
+        board.snapshot(gh, cfg(), self.NOW + 700)
+        self.assertEqual(G.graphql_calls, 2)
+
+    def test_an_old_pr_of_an_earlier_run_is_not_counted(self):
+        gh, G = self.gh()
+        late = {"number": 1946, "url": "u", "state": "MERGED", "createdAt": "2026-11-30T10:00:00Z"}  # opened after the 08:30 run ended
+        orig = gh.graphql
+        gh.graphql = lambda q, v: {k: {"issue": dict(x["issue"], closedByPullRequestsReferences={"nodes": x["issue"]["closedByPullRequestsReferences"]["nodes"] + [late]})}
+                                   for k, x in orig(q, v).items()}
+        old = board.off_board_records(gh, cfg(), [], self.NOW)
+        self.assertEqual([r["pr"]["number"] for r in old if r["number"] == 1941], [1945])
+        self.assertEqual([r["number"] for r in old if r["pr"]], [1941])
 
 
 class ScopeTests(unittest.TestCase):
