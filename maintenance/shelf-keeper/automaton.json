@@ -1,0 +1,36 @@
+{
+  "name": "Shelf Keeper",
+  "summary": "An optional page of the apps people can install from the catalogs you choose, public or sign-in only.",
+  "description": "A browsable shelf of the apps in the catalogs you point it at (the official one, your own, or both): a grid of cards (icon, name, summary, category) with search and category filters, and a detail page per app with its docs, the permissions it asks for and a source link. It reads each catalog.json live, so a new catalog app appears without a rebuild. Your teams browse an approved list without opening Studio; installing still happens in Studio's Catalog.",
+  "application": {
+    "kind": "web",
+    "permissions": [],
+    "description": "An optional page of the apps people can install from the catalogs you choose, public or sign-in only.",
+    "pages": [{ "path": "/", "label": "Apps to install" }],
+    "build": {
+      "image": "python:3.12-slim",
+      "command": {
+        "executable": "sh",
+        "arguments": ["-c", "python -m py_compile main.py store.py && mkdir -p dist/ui && cp main.py store.py index.html shelf-keeper.css shelf-keeper.js dist/ && cp ui/app.css ui/app.js dist/ui/"],
+        "workingDirectory": "."
+      },
+      "outputDirectory": "dist",
+      "timeoutSeconds": 300
+    },
+    "runtime": {
+      "image": "python:3.12-slim",
+      "user": "1000:1000",
+      "command": { "executable": "python", "arguments": ["main.py"], "workingDirectory": "dist" },
+      "port": 8080
+    },
+    "health": { "path": "/health", "startupTimeoutSeconds": 60 },
+    "storage": { "dataDirectory": "data", "mounts": [] },
+    "publicAccess": { "level": "recommended", "reason": "Make it public to share an approved-apps list with anyone, or keep it private so Automaton asks for a sign-in. It shows only what the configured public catalogs list." },
+    "settings": [
+      { "name": "CATALOGS", "description": "Catalogs to list: GitHub repositories as owner/repo, optionally owner/repo@branch, separated by commas. Each needs a catalog.json at its root. Empty means rzvdaniel/automaton-apps", "default": "rzvdaniel/automaton-apps" },
+      { "name": "TITLE", "description": "Title of the page, for example \"Acme approved apps\"", "default": "Apps to install" },
+      { "name": "INTRO", "description": "Optional. A short line under the title", "default": "" },
+      { "name": "ACCENT_COLOR", "description": "Your brand colour as a hex code, for example #0f766e", "default": "#0f766e" }
+    ]
+  }
+}

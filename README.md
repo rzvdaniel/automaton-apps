@@ -16,6 +16,7 @@ The official app catalog for [Automaton](https://automaton.monster), a platform 
 | Agent Keeper — turns a machine that only has an Automaton Runner into a GitHub Actions agent machine, with no SSH (needs host access) | [maintenance/agent-keeper](maintenance/agent-keeper/) |
 | Release Keeper — shows the current release, past releases with notes and verification, daily reports and lessons, and emails the daily report | [maintenance/release-keeper](maintenance/release-keeper/) |
 | Front Keeper — your own branded page of the apps your server publishes, public or sign-in only | [publishing/front-keeper](publishing/front-keeper/) |
+| Shelf Keeper — an optional page of the apps people can install from the catalogs you choose, public or sign-in only | [maintenance/shelf-keeper](maintenance/shelf-keeper/) |
 | Ghost — a blog with newsletters, packaged from the upstream image (MIT) | [publishing/ghost](publishing/ghost/) |
 | VictoriaLogs — search server and app logs in the browser, packaged from the upstream image (Apache-2.0) | [maintenance/victorialogs](maintenance/victorialogs/) |
 
