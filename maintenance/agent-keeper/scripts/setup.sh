@@ -111,5 +111,18 @@ if [ "${AK_PARALLEL:-1}" = "2" ]; then
   svc2="$(tr -d '\r\n' < "$RUNNER_DIR2/.service")"
   if systemctl is-active --quiet "$svc2"; then echo "running"; else (cd "$RUNNER_DIR2" && ./svc.sh start) >/dev/null; echo "started"; fi
 fi
+# Back to 1: the second runner stops and its service goes, so only one runner is online. It is unregistered from GitHub when the token
+# allows it (a registration token does not; Remove, with a removal token, unregisters it for good); its folder stays for a later 2.
+if [ "${AK_PARALLEL:-1}" != "2" ] && [ -d "$AK_HOME/actions-runner-2" ]; then
+  log "second runner off"
+  RUNNER_DIR2="$AK_HOME/actions-runner-2"
+  if [ -f "$RUNNER_DIR2/.service" ]; then (cd "$RUNNER_DIR2" && { ./svc.sh stop || true; ./svc.sh uninstall || true; }) >/dev/null 2>&1; fi
+  if [ -f "$RUNNER_DIR2/.runner" ] && [ -n "$AK_TOKEN" ]; then
+    export ACTIONS_RUNNER_INPUT_TOKEN="$AK_TOKEN"
+    (cd "$RUNNER_DIR2" && runuser -u "$AK_USER" -- env HOME="$AK_HOME" ./config.sh remove --unattended) >/dev/null 2>&1 || true
+    unset ACTIONS_RUNNER_INPUT_TOKEN
+  fi
+  echo "stopped"
+fi
 unset AK_TOKEN
 echo "done"
