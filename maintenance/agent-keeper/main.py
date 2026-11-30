@@ -193,6 +193,8 @@ class Keeper:
         with self.lock:
             self.cache.pop("queue", None)
         log(f"verify now: {result.get('message', '')}")
+        if not result.get("started"):
+            return 409, {"status": "conflict", "message": result.get("message", "")}
         return 200, {"status": "ok", "message": result.get("message", "")}
 
     def start(self, action: str, token: str | None, viewer: str | None) -> tuple[int, dict]:

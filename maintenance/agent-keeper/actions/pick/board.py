@@ -611,7 +611,7 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None) -> dict:
 
 def server_version(api_base_url: str) -> str:
     """Installed version reported by the Automaton server's /health endpoint, or empty string."""
-    if not api_base_url:
+    if not api_base_url or not api_base_url.startswith(("http://", "https://")):
         return ""
     try:
         req = Request(f"{api_base_url.rstrip('/')}/health", headers={"User-Agent": USER_AGENT})
@@ -752,7 +752,7 @@ def snapshot(gh: GitHub, config: Config, now: float | None = None) -> dict:
         "runs": runs,
         "doneToday": sum(1 for r in runs if r["result"] == "success" and (r["endedAt"] or 0) >= midnight),
         "parallel": config.parallel,
-        "verify": {"enabled": config.verify_enabled, "waiting": waiting, "run": verify_row},
+        "verification": {"enabled": config.verify_enabled, "waiting": waiting, "run": verify_row},
     }
 
 

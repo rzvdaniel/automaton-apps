@@ -133,17 +133,17 @@
   }
 
   function verifyCard(q) {
-    var v = q.verify || { enabled: true, waiting: null, run: null };
+    var v = q.verification || { enabled: true, waiting: null, run: null };
     var run = v.run;
-    var pillCls = !v.enabled ? "" : v.waiting === "pick" || (run && run.status === "running") ? "a-pill--running" : v.waiting === "verify" ? "a-pill--warn" : run && run.status === "done" ? "a-pill--ok" : run && run.status === "failed" ? "a-pill--danger" : "";
+    var pillCls = !v.enabled ? "" : v.waiting === "pick" || (run && run.status === "running") ? "a-pill--running" : v.waiting === "verify" ? "a-pill--warning" : run && run.status === "done" ? "a-pill--ok" : run && run.status === "failed" ? "a-pill--warning" : "";
     var pillText = !v.enabled ? "Verification off" : v.waiting === "verify" ? "Verify waiting" : v.waiting === "pick" ? "Pick up waiting" : run ? run.status : "idle";
     var body = "";
     if (!v.enabled) body += '<p class="a-muted small">Verification off</p>';
     if (v.waiting === "verify") body += '<p class="a-muted small">Verify is waiting for the running agent issue.</p>';
     if (v.waiting === "pick") body += '<p class="a-muted small">Pick up is waiting for release verification.</p>';
     if (run) {
-      var rel = run.url ? '<a href="' + esc(run.url) + '" target="_blank" rel="noopener">' + esc(run.release || "verify-release") + "</a>" : esc(run.release || "verify-release");
-      body += '<div class="row"><span class="row__name">' + rel + '</span><span class="a-muted small tn">' + esc(run.status) + (run.startedAt ? " · " + esc(ago(run.startedAt)) : "") + "</span></div>";
+      var rel = link(run.url, run.release || "verify-release");
+      body += '<div class="row"><span class="row__name">' + rel + '</span><span class="a-muted small tn">' + esc(run.status) + (run.startedAt ? " · " + esc(when(run.startedAt)) : "") + "</span></div>";
     } else if (v.enabled && !v.waiting) {
       body += '<p class="a-muted small">No verification runs yet.</p>';
     }

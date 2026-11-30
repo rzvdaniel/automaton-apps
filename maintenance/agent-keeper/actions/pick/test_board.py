@@ -572,9 +572,13 @@ class VerifyTests(unittest.TestCase):
         gh, _ = self._gh(v_runs=[{"status": "completed", "conclusion": "success", "display_title": "1.2.3",
                                    "html_url": "https://gh/run/1", "run_started_at": "2026-11-28T10:00:00Z", "updated_at": "2026-11-28T10:05:00Z"}])
         snap = board.snapshot(gh, cfg(), board._ts("2026-11-28T12:00:00Z"))
-        self.assertTrue(snap["verify"]["enabled"])
-        self.assertEqual(snap["verify"]["run"]["status"], "done")
-        self.assertEqual(snap["verify"]["run"]["release"], "1.2.3")
+        self.assertTrue(snap["verification"]["enabled"])
+        self.assertEqual(snap["verification"]["run"]["status"], "done")
+        self.assertEqual(snap["verification"]["run"]["release"], "1.2.3")
+
+    def test_server_version_rejects_non_http_scheme(self):
+        self.assertEqual(board.server_version("file:///etc/passwd"), "")
+        self.assertEqual(board.server_version("ftp://example.com"), "")
 
 
 if __name__ == "__main__":
