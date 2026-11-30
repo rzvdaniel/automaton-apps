@@ -426,6 +426,29 @@ class PickNowTests(ServerTests):
         self.assertEqual(manifest["application"]["openPaths"], ["/api/pick-now"])
 
 
+class PickRunNowTests(ServerTests):
+    ADMIN = {"X-Automaton-Viewer-Role": "administrator"}
+
+    def test_only_an_administrator_can_run_it(self):
+        self.assertEqual(self.post("/api/pick")[0], 403)
+
+    def test_runs_the_pass_and_reports_the_result(self):
+        self.app.settings.gh_token = "x" * 20
+        self.app.api = type("G", (), {})()
+        orig = main.board.pick_up
+        main.board.pick_up = lambda gh, config, runner_ok=None: {"picked": "", "message": "An agent:go issue is open; nothing to pick.", "moved": []}
+        try:
+            code, body = self.post("/api/pick", {}, self.ADMIN)
+            self.assertEqual((code, body["message"]), (200, "An agent:go issue is open; nothing to pick."))
+            main.board.pick_up = lambda gh, config, runner_ok=None: {"picked": "rzvdaniel/automaton#7", "message": "", "moved": []}
+            self.assertEqual(self.post("/api/pick", {}, self.ADMIN)[1]["message"], "Picked rzvdaniel/automaton#7.")
+            self.assertTrue(self.app.pick_lock.acquire(blocking=False))  # released after each pass
+            self.assertEqual(self.post("/api/pick", {}, self.ADMIN)[0], 409)
+            self.app.pick_lock.release()
+        finally:
+            main.board.pick_up = orig
+
+
 class LiveTests(unittest.TestCase):
     def test_request_checks_the_run_id_and_reads_only(self):
         body = keeper.build_live_request(settings(), "123")

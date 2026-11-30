@@ -278,6 +278,83 @@ def agent_records(cards: list) -> list:
     return sorted(found, key=lambda r: -r["at"])
 
 
+def pr_pill(pr: dict | None) -> dict | None:
+    """What the Next up pill says about a card's pull request: PR merged (the issue is still open, so it waits for the rest), PR open or PR closed."""
+    if not pr:
+        return None
+    state = (pr.get("state") or "").upper()
+    if state == "MERGED" or pr.get("mergedAt"):
+        return {"label": "PR merged", "tone": "ok", "note": "waits for the rest of the issue"}
+    if state == "CLOSED":
+        return {"label": "PR closed", "tone": "warning", "note": ""}
+    return {"label": "PR open", "tone": "", "note": ""}
+
+
+OFF_BOARD_DAYS = 8  # covers this week's usage window
+_off_board_cache: dict = {}  # (repo, number) -> (fetched at, issue node); a pass runs every 10 minutes, so entries live that long
+OFF_BOARD_TTL = 600
+PR_FIELDS = "number url state mergedAt createdAt"
+
+
+def _off_board_issues(gh: GitHub, wanted: list, now: float) -> dict:
+    """{(repo, number): issue node} for issues that left the board, one GraphQL call for the ones not fetched in the last 10 minutes."""
+    missing = [key for key in wanted if not (_off_board_cache.get(key) and now - _off_board_cache[key][0] < OFF_BOARD_TTL)]
+    if missing:
+        parts = []
+        for i, (repo, number) in enumerate(missing):
+            owner, name = repo.split("/")
+            parts.append(f'r{i}: repository(owner: "{owner}", name: "{name}") {{ issue(number: {int(number)}) {{ title url '
+                         f"closedByPullRequestsReferences(first: 5, includeClosedPrs: true) {{ nodes {{ {PR_FIELDS} }} }} "
+                         f"timelineItems(last: 20, itemTypes: [CROSS_REFERENCED_EVENT]) {{ nodes {{ ... on CrossReferencedEvent {{ source {{ ... on PullRequest {{ {PR_FIELDS} }} }} }} }} }} }} }}")
+        data = gh.graphql("query { " + " ".join(parts) + " }", {}) or {}
+        for i, key in enumerate(missing):
+            _off_board_cache[key] = (now, ((data.get(f"r{i}") or {}).get("issue")) or {})
+    return {key: _off_board_cache[key][1] for key in wanted if key in _off_board_cache}
+
+
+def off_board_records(gh: GitHub, config: Config, board_cards: list, now: float) -> list:
+    """Record lines of issues that left the board or closed (their card is gone, so agent_records never sees them): the recent
+    "Agent run:" comments of each repository in one call, the pull requests of those issues in one more."""
+    from datetime import datetime, timezone
+    since = datetime.fromtimestamp(now - OFF_BOARD_DAYS * 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    known = {(c["repo"], c["number"]) for c in board_cards}
+    found = []
+    for short in config.repos:
+        repo = config.full(short)
+        comments = []
+        try:
+            for page in (1, 2, 3):  # busy repositories have more than 100 comments a week; the newest 300 cover the runs
+                chunk = gh.get(f"/repos/{repo}/issues/comments?since={since}&sort=created&direction=desc&per_page=100&page={page}")
+                comments += chunk if isinstance(chunk, list) else []
+                if not isinstance(chunk, list) or len(chunk) < 100:
+                    break
+        except BoardError:
+            pass
+        for comment in comments:
+            number = str(comment.get("issue_url") or "").rsplit("/", 1)[-1]
+            if number.isdigit() and (repo, int(number)) not in known and parse_agent_run(comment.get("body") or ""):
+                found.append((repo, int(number), {"body": comment["body"], "createdAt": comment.get("created_at")}))
+    if not found:
+        return []
+    try:
+        issues = _off_board_issues(gh, sorted({(r, n) for r, n, _ in found}), now)
+    except BoardError:
+        issues = {}
+    cards = []
+    for repo, number, comment in found:
+        node = issues.get((repo, number)) or {}
+        prs = {pr["number"]: pr for pr in (node.get("closedByPullRequestsReferences") or {}).get("nodes") or [] if pr}
+        for event in (node.get("timelineItems") or {}).get("nodes") or []:
+            pr = (event or {}).get("source") or {}
+            if pr.get("number"):
+                prs.setdefault(pr["number"], pr)
+        record = parse_agent_run(comment["body"]) or {}
+        at = _ts(comment["createdAt"]) or 0
+        cards.append({"repo": repo, "short": repo.split("/")[-1], "number": number, "title": node.get("title") or "", "url": node.get("url") or f"https://github.com/{repo}/issues/{number}",
+                      "comments": [comment], "prs": sorted(prs.values(), key=lambda p: p["number"]), "started": at - record.get("minutes", 0) * 60 - 300})
+    return agent_records(cards)
+
+
 def _median(values: list):
     ordered = sorted(values)
     if not ordered:
@@ -787,7 +864,7 @@ def snapshot(gh: GitHub, config: Config, now: float | None = None) -> dict:
 
     def brief(card, **extra):
         return dict({"repo": card["repo"], "short": card["short"], "number": card["number"], "title": card["title"], "url": card["url"],
-                     "pr": card["prs"][-1] if card["prs"] else None}, **extra)
+                     "pr": card["prs"][-1] if card["prs"] else None, "prPill": pr_pill(card["prs"][-1] if card["prs"] else None)}, **extra)
     runs = []
     try:
         listing = gh.get(f"/repos/{config.full(HOME_REPO)}/actions/workflows/agent-issue.yml/runs?per_page=10") or {}
@@ -805,7 +882,8 @@ def snapshot(gh: GitHub, config: Config, now: float | None = None) -> dict:
             comment = failure_comment(card) or {}
             failed.append(brief(card, reason=(comment.get("body") or "")[:200], readUrl=comment.get("url") or card["url"],
                                 at=_ts(comment.get("createdAt"))))
-    records = agent_records([c for c in board["cards"] if c["short"] in config.repos])
+    mine_cards = [c for c in board["cards"] if c["short"] in config.repos]
+    records = sorted(agent_records(mine_cards) + off_board_records(gh, config, board["cards"], now), key=lambda r: -r["at"])
     v_runs = verify_runs(gh, config)
     v_active = verify_running(v_runs)
     last_v = v_active or (v_runs[0] if v_runs else None)

@@ -5,7 +5,7 @@
   var subtitle = document.getElementById("subtitle");
   var tabN = document.getElementById("tab-n");
   var TABS = ["queue", "machine", "setup"];
-  var state = null, queue = null, latest = {}, tokenProblem = null, repoVars = null, message = "", poll = null, tab = "queue", refreshTimer = null;
+  var state = null, queue = null, latest = {}, tokenProblem = null, repoVars = null, message = "", pickMessage = "", poll = null, tab = "queue", refreshTimer = null;
   var live = null, liveTimer = null, panel = null, opener = null, follow = true, watching = null;
   var LABELS = { setup: "Set up", status: "Refresh status", remove: "Remove", "update-tools": "Update tools" };
   var REFRESH_MS = 5 * 60 * 1000;
@@ -79,7 +79,9 @@
     return '<div class="a-card"><div class="a-card__head"><h2 class="a-card__title">Pick-up</h2><span class="a-pill ' + (blocked ? "a-pill--warning" : "a-pill--ok") + '">' + (blocked ? "cannot work" : "every 10 min") + "</span></div>" +
       '<div class="tile__value">next ' + esc(when(next.getTime() / 1000)) + "</div>" +
       '<div class="hrow"><span class="dot"></span>' + (last ? "last agent run started " + esc(when(last.startedAt)) : "no agent run yet") + "</div>" +
-      '<div class="hrow"><span class="dot' + (blocked ? " dot--warn" : "") + '"></span>' + (blocked ? esc(tokenProblem || "no token saved") : "token reads board " + esc(state.board.split("/").pop()) + " · schedule set in Studio, Actions") + "</div></div>";
+      '<div class="hrow"><span class="dot' + (blocked ? " dot--warn" : "") + '"></span>' + (blocked ? esc(tokenProblem || "no token saved") : "token reads board " + esc(state.board.split("/").pop()) + " · schedule set in Studio, Actions") + "</div>" +
+      '<div class="btns" style="margin-top:8px">' + (state.admin ? '<button class="a-btn" id="pick-run-now" type="button"' + (blocked ? " disabled" : "") + ">Run now</button>" : "") + "</div>" +
+      (pickMessage ? '<div class="hrow" role="status"><span class="dot"></span>' + esc(pickMessage) + "</div>" : "") + "</div>";
   }
 
   function runningCard(q) {
@@ -110,7 +112,8 @@
     var html = '<div class="a-card list"><div class="a-card__head"><h2 class="a-card__title">Next up <span class="a-muted small">· ' + counts + '</span></h2><span class="a-muted small">order of Ready for agents</span></div><div class="list__body">';
     if (!ready.length && !verify.length) html += '<p class="a-hint">Nothing is waiting in Ready for agents.</p>';
     verify.forEach(function (c) {
-      html += '<div class="row"><span class="num">PR</span><div><div class="row__t">' + issue(c) + '</div><div class="row__s">' + esc(c.short) + (c.pr ? " · PR " + link(c.pr.url, "#" + c.pr.number) : "") + '</div></div><div class="row__r"><span class="a-pill">PR open</span></div></div>';
+      var pp = c.prPill || { label: "PR open", tone: "", note: "" };
+      html += '<div class="row"><span class="num">PR</span><div><div class="row__t">' + issue(c) + '</div><div class="row__s">' + esc(c.short) + (c.pr ? " · PR " + link(c.pr.url, "#" + c.pr.number) : "") + (pp.note ? " · " + esc(pp.note) : "") + '</div></div><div class="row__r"><span class="a-pill' + (pp.tone ? " a-pill--" + pp.tone : "") + '">' + esc(pp.label) + "</span></div></div>";
     });
     ready.forEach(function (c, i) {
       html += '<div class="row"><span class="num">' + (c.shaped ? i + 1 : "!") + '</span><div><div class="row__t">' + issue(c) + '</div><div class="row__s">' + esc(c.short) + (c.shaped ? "" : ' · no "Done when"') + '</div></div><div class="row__r">' +
@@ -444,6 +447,17 @@
     if (update) update.addEventListener("click", function () { start("update-tools"); });
     var log = document.getElementById("show-log");
     if (log) log.addEventListener("click", function (e) { e.preventDefault(); var l = document.getElementById("log"); l.hidden = !l.hidden; });
+    var pickBtn = document.getElementById("pick-run-now");
+    if (pickBtn) {
+      pickBtn.addEventListener("click", function () {
+        pickBtn.disabled = true;
+        pickBtn.textContent = "Running…";
+        post("api/pick", {}).then(function (r) {
+          pickMessage = (r.body && r.body.message) || (r.ok ? "Done." : "Pick up did not run.");
+          loadQueue(true);
+        });
+      });
+    }
     var verifyBtn = document.getElementById("verify-now");
     if (verifyBtn) {
       verifyBtn.addEventListener("click", function () {

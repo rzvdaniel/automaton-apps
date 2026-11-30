@@ -213,6 +213,25 @@ class Keeper:
         log(f"stop run {run_id} {repo}#{number}")
         return 200, {"status": "ok", "message": message}
 
+    def pick_run_now(self) -> tuple[int, dict]:
+        """Run now on the Queue page: the same pass as the Pick up schedule, once at a time (a pass already running answers 409)."""
+        if not self.settings.gh_token:
+            return 400, {"status": "invalid", "message": "No AGENT_GH_TOKEN secret is saved."}
+        if not self.pick_lock.acquire(blocking=False):
+            return 409, {"status": "conflict", "message": "A pick up is already running."}
+        try:
+            config = self.config()
+            result = board.pick_up(self.api or board.GitHub(config.token), config)
+        except board.BoardError as error:
+            return 502, {"status": "error", "message": str(error)}
+        finally:
+            self.pick_lock.release()
+        with self.lock:
+            self.cache.pop("queue", None)
+        log(f"pick up now: {result.get('picked') or 'nothing picked'}")
+        return 200, {"status": "ok", "picked": result.get("picked") or "",
+                     "message": ("Picked " + result["picked"] + ".") if result.get("picked") else result.get("message") or "Nothing to pick."}
+
     def verify_now(self) -> tuple[int, dict]:
         try:
             config = self.config()
@@ -330,6 +349,10 @@ def make_handler(app: Keeper):
                     return self.json(403, {"status": "forbidden", "message": "Only a system administrator can stop a run."})
                 body = body if isinstance(body, dict) else {}
                 return self.json(*app.stop(body.get("repo"), body.get("number"), body.get("run")))
+            if path == "/api/pick":
+                if not self.admin():
+                    return self.json(403, {"status": "forbidden", "message": "Only a system administrator can run Pick up."})
+                return self.json(*app.pick_run_now())
             if path == "/api/verify":
                 if not self.admin():
                     return self.json(403, {"status": "forbidden", "message": "Only a system administrator can start verification."})
