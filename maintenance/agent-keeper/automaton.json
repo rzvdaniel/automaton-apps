@@ -98,7 +98,7 @@
       },
       {
         "name": "AGENT_POOL",
-        "description": "The coding agents, in order of preference, each as tool:default-model:strong-model (claude or agy), separated by spaces. A card starts on the first agent with quota left; reviews and security passes run as a fresh session on its strong model. One is enough",
+        "description": "Coding agents in order of preference, each tool:model:strong-model (claude or agy), space separated. One is enough",
         "default": "claude:sonnet:opus"
       },
       {
