@@ -1,0 +1,14 @@
+.sk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-top: 16px; }
+.sk-card { display: flex; flex-direction: column; gap: 8px; text-decoration: none; color: inherit; border-top: 3px solid var(--accent); }
+.sk-card:hover { border-color: var(--accent); }
+.sk-icon { width: 48px; height: 48px; border-radius: 10px; object-fit: cover; background: var(--line); display: grid; place-items: center; font-weight: 700; }
+.sk-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; align-items: center; }
+.sk-bar .a-input { flex: 1 1 220px; min-width: 0; }
+.sk-chip[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.sk-shots { display: flex; gap: 12px; overflow-x: auto; margin: 16px 0; }
+.sk-shots img { height: 220px; max-width: 80vw; border-radius: 8px; border: 1px solid var(--line); }
+.sk-desc { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sk-icon { flex: none; }
+.sk-perms { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; list-style: none; }
+.sk-readme { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; margin: 0; }
+.sk-card { min-width: 0; overflow-wrap: anywhere; }
