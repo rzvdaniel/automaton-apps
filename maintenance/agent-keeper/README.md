@@ -16,7 +16,7 @@ The page has three tabs, built from the v3 mock (`design/mocks/agent-keeper.html
 
 Turns a machine that only has an Automaton Runner into a GitHub Actions agent machine, with no SSH. From one page it installs Claude Code, gh, git, Docker and the build tools, registers the machine as a self-hosted GitHub Actions runner with the `agent` label and runs it as a service.
 
-**It runs commands as root on the machine.** It does that through the platform permission `runner:host-exec` (its only permission), which works only when a system administrator has:
+**It runs commands as root on the machine.** It does that through the platform permission `runner:host-exec` (and `server:read`, only so the Verify Action can read the installed server version), which works only when a system administrator has:
 
 1. turned on host access for the server (Studio, an app's **Admin** tab, setting `HostExec.Enabled`, off by default);
 2. made the app's owner a system administrator;
@@ -38,7 +38,7 @@ Anyone who can change this app's code or settings controls that machine. A new d
 | **Update tools** | Upgrades gh, git, Docker (when installed with apt) and Claude Code. |
 | **Refresh status** | Reads the runner service (running, idle or busy, current job), the tool versions and the disk. |
 
-An administrator starts every host run on the page, because the platform requires the viewer token of the system administrator who starts a host command. For the same reason the machine status refreshes only while an administrator has the page open, and the only Action is Pick up, which uses GitHub and no host. Press **Update tools** now and then. **Run again** also needs an administrator.
+An administrator starts every host run on the page, because the platform requires the viewer token of the system administrator who starts a host command. For the same reason the machine status refreshes only while an administrator has the page open, and the Actions Pick up and Verify use GitHub (and, for Verify, the server's health) and no host. Press **Update tools** now and then. **Run again** also needs an administrator.
 
 ## What to know before you use it
 
@@ -68,6 +68,8 @@ An administrator starts every host run on the page, because the platform require
 | `AGENT_PARALLEL` | setting | Runs at once, `1` (default) or `2`. |
 | `AGENT_CLI`, `AGENT_MODEL` | setting, optional | Agent tool (`claude` or `agy`) and model for implementation runs; passed to `agent-issue.yml` as dispatch inputs. Empty keeps the repository variables. |
 | `AGENT_REVIEW_CLI`, `AGENT_REVIEW_MODEL` | setting, optional | Same for the main review (the security pass stays on Claude; needs automaton#1867). If `agent-issue.yml` does not declare these inputs yet, GitHub refuses them and Pick up starts the run again without them, on the repository variables. |
+| `AGENT_VERIFY_CLI`, `AGENT_VERIFY_MODEL` | setting, optional | Same for release verification (`verify-release.yml`). |
+| `VERIFY_ENABLED` | setting | Default `true`. Set to `false` to stop scheduled release verification and show "Verification off" in the Queue. |
 | pick-now token | generated on Setup | Bearer token for `/api/pick-now`; only its hash is kept in `data/state.json`. |
 | `AGENT_GH_TOKEN` | secret | GitHub token with the project, repo and workflow scopes. |
 | `AGENT_DOCKER_ACCESS` | setting | Default `false`. `true` adds the runner user to the `docker` group. **Warning: membership in the docker group is root on the host** (a container can mount `/` and run privileged), and the runner runs jobs from any branch or pull request that targets it. Leave it off unless you accept that; otherwise use rootless Docker. Turning it off later does not remove an existing membership. |
@@ -76,7 +78,7 @@ The runner's state on the page comes from the machine's runner service. GitHub's
 
 ## Run it on its own
 
-The page and its scripts work only through an Automaton Runner, and the Pick up Action runs only in Automaton. Run on its own, the app starts and shows the queue (give it `AGENT_GH_TOKEN`) but cannot change any machine. Run it with a compose file of the `python:3.12-slim` image running `python main.py` from the built `dist` folder, port 8080, the variables above, and a volume on `/app/data` (`AUTOMATON_APP_DATA_DIR`) for the last results; keep it behind your own login. Its tests need only Python 3.12:
+The page and its scripts work only through an Automaton Runner, and the Pick up and Verify Actions run only in Automaton (Verify reads the installed version with the app's `server:read` key, `APP_AUTOMATON_API_KEY`; `actions/verify/board.py` is a copy of `actions/pick/board.py`, because each Action runs from its own folder). Run on its own, the app starts and shows the queue (give it `AGENT_GH_TOKEN`) but cannot change any machine. Run it with a compose file of the `python:3.12-slim` image running `python main.py` from the built `dist` folder, port 8080, the variables above, and a volume on `/app/data` (`AUTOMATON_APP_DATA_DIR`) for the last results; keep it behind your own login. Its tests need only Python 3.12:
 
 ```sh
 cd maintenance/agent-keeper && python -m unittest discover -p 'test_*.py' && (cd actions/pick && python -m unittest discover -p 'test_*.py')

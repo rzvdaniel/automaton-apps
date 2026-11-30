@@ -481,5 +481,144 @@ class VerifySyncTests(unittest.TestCase):
         self.assertEqual(snap["verify"][0]["pr"]["number"], 500)
 
 
+class VerifyTests(unittest.TestCase):
+    def _gh(self, cards=None, running=None, v_runs=None):
+        cards = cards or []
+        running = running or []
+        v_runs = v_runs or []
+        calls = []
+
+        class Fake:
+            def graphql(self, q, v):
+                return {"repositoryOwner": {"projectV2": {
+                    "id": "P", "field": {"id": "F", "options": [{"id": "O1", "name": "Verify"}]},
+                    "items": {"nodes": cards},
+                }}}
+
+            def get(self, path):
+                if "labels=agent:go" in path:
+                    return running if "rzvdaniel/automaton/" in path else []
+                if "verify-release.yml/runs" in path:
+                    return {"workflow_runs": v_runs}
+                if "agent-issue.yml/runs" in path:
+                    return {"workflow_runs": []}
+                return []
+
+            def request(self, method, path, body=None):
+                calls.append((method, path, body))
+                return {}
+
+        return Fake(), calls
+
+    def test_verify_enabled_setting(self):
+        c = board.Config.from_env({"AGENT_GH_TOKEN": "t", "VERIFY_ENABLED": "false"})
+        self.assertFalse(c.verify_enabled)
+        with self.assertRaises(board.BoardError):
+            board.Config.from_env({"AGENT_GH_TOKEN": "t", "VERIFY_ENABLED": "maybe"})
+
+    def test_verify_off_starts_nothing(self):
+        gh, calls = self._gh()
+        c = board.Config.from_env({"AGENT_GH_TOKEN": "t", "VERIFY_ENABLED": "off"})
+        res = board.verify(gh, c, get_version=lambda: "1.2.3")
+        self.assertFalse(res["started"])
+        self.assertIn("off", res["message"].lower())
+        self.assertEqual(calls, [])
+
+    def test_verify_waits_for_running_issue(self):
+        gh, calls = self._gh(running=[{"number": 10}])
+        res = board.verify(gh, cfg(), get_version=lambda: "1.2.3")
+        self.assertFalse(res["started"])
+        self.assertIn("waiting", res["message"].lower())
+        self.assertEqual(calls, [])
+
+    def test_verify_dispatches_for_new_version_with_verify_tool_and_model(self):
+        card = {"id": "I1", "status": {"name": "Verify"}, "content": {
+            "number": 5, "title": "T", "state": "OPEN", "body": "Done when ok", "url": "u",
+            "repository": {"nameWithOwner": "rzvdaniel/automaton"},
+            "labels": {"nodes": []}, "comments": {"nodes": []},
+            "closedByPullRequestsReferences": {"nodes": []}, "timelineItems": {"nodes": []}, "labelEvents": {"nodes": []},
+        }}
+        gh, calls = self._gh(cards=[card], v_runs=[{"status": "completed", "conclusion": "success", "display_title": "1.2.2"}])
+        c = board.Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_VERIFY_CLI": "agy", "AGENT_VERIFY_MODEL": "sonnet"})
+        res = board.verify(gh, c, get_version=lambda: "1.2.3")
+        self.assertTrue(res["started"])
+        self.assertEqual(res["version"], "1.2.3")
+        self.assertEqual(calls[0][1], "/repos/rzvdaniel/automaton/actions/workflows/verify-release.yml/dispatches")
+        self.assertEqual(calls[0][2]["inputs"], {"version": "1.2.3", "agent_cli": "agy", "agent_model": "sonnet"})
+
+    def test_verify_skips_already_verified_unless_forced(self):
+        card = {"id": "I1", "status": {"name": "Verify"}, "content": {
+            "number": 5, "title": "T", "state": "OPEN", "body": "Done when ok", "url": "u",
+            "repository": {"nameWithOwner": "rzvdaniel/automaton"},
+            "labels": {"nodes": []}, "comments": {"nodes": []},
+            "closedByPullRequestsReferences": {"nodes": []}, "timelineItems": {"nodes": []}, "labelEvents": {"nodes": []},
+        }}
+        gh, calls = self._gh(cards=[card], v_runs=[{"status": "completed", "conclusion": "success", "display_title": "1.2.3"}])
+        res = board.verify(gh, cfg(), get_version=lambda: "1.2.3")
+        self.assertFalse(res["started"])
+        self.assertEqual(calls, [])
+        res_forced = board.verify(gh, cfg(), force=True, get_version=lambda: "1.2.3")
+        self.assertTrue(res_forced["started"])
+        self.assertEqual(len(calls), 1)
+
+    def test_pickup_waits_while_verify_runs(self):
+        gh, calls = self._gh(v_runs=[{"status": "in_progress", "display_title": "1.2.3"}])
+        res = board.pick_up(gh, cfg(), runner_ok=lambda g, c: True)
+        self.assertEqual(res["picked"], "")
+        self.assertIn("waiting", res["message"].lower())
+        self.assertEqual(calls, [])
+
+    def test_snapshot_includes_verify_state(self):
+        gh, _ = self._gh(v_runs=[{"status": "completed", "conclusion": "success", "display_title": "1.2.3",
+                                   "html_url": "https://gh/run/1", "run_started_at": "2026-11-28T10:00:00Z", "updated_at": "2026-11-28T10:05:00Z"}])
+        snap = board.snapshot(gh, cfg(), board._ts("2026-11-28T12:00:00Z"))
+        self.assertTrue(snap["verification"]["enabled"])
+        self.assertEqual(snap["verification"]["run"]["status"], "done")
+        self.assertEqual(snap["verification"]["run"]["release"], "1.2.3")
+
+    def test_server_version_rejects_non_http_scheme(self):
+        self.assertEqual(board.server_version("file:///etc/passwd"), "")
+        self.assertEqual(board.server_version("ftp://example.com"), "")
+
+    def test_422_falls_back_to_empty_inputs(self):
+        gh, calls = self._gh()
+        def request(method, path, body=None):
+            calls.append(body)
+            if body["inputs"]:
+                raise board.BoardError("HTTP 422")
+            return {}
+        gh.request = request
+        c = board.Config.from_env({"AGENT_GH_TOKEN": "t"})
+        res = board.verify(gh, c, force=True, get_version=lambda: "v1")
+        self.assertTrue(res["started"])
+        self.assertEqual([b["inputs"] for b in calls], [{"version": "v1"}, {}])
+
+    def test_server_version_reads_authenticated_health(self):
+        import json as _json, threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        seen = []
+
+        class H(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("Authorization")))
+                body = _json.dumps({"server": {"version": "0.2.200"}}).encode()
+                self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+        srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{srv.server_port}"
+        try:
+            self.assertEqual(board.server_version(base, "k"), "0.2.200")
+            self.assertEqual(board.server_version(base, ""), "")
+        finally:
+            srv.shutdown()
+        self.assertEqual(seen, [("/api/server/health", "Bearer k")])
+
+    def test_config_reads_api_key(self):
+        self.assertEqual(board.Config.from_env({"AGENT_GH_TOKEN": "t", "APP_AUTOMATON_API_KEY": " k "}).api_key, "k")
+
+
 if __name__ == "__main__":
     unittest.main()
