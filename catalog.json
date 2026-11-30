@@ -127,6 +127,21 @@
       }
     },
     {
+      "id": "release-keeper",
+      "name": "Release Keeper",
+      "summary": "Shows the current release, past releases with notes and verification, daily reports and lessons, and emails the daily report.",
+      "category": "Maintenance",
+      "folder": "maintenance/release-keeper",
+      "commit": "e3a0e40f79c1319669626eab6a9eed0c02a415f5",
+      "minServerVersion": "0.2.180",
+      "permissions": [
+        "notify:email"
+      ],
+      "publisher": {
+        "name": "Automaton"
+      }
+    },
+    {
       "id": "file-browser",
       "name": "File Browser",
       "summary": "Upload, download and look at files in a storage folder on your server from the browser.",
