@@ -76,6 +76,18 @@ An administrator starts every host run on the page, because the platform require
 
 The runner's state on the page comes from the machine's runner service. GitHub's own view is under the repository's **Settings -> Actions -> Runners**.
 
+## Watch a run live and stop it
+
+On the Queue tab, **Running now** shows the real step of the run and a **Watch live** button (administrators). The panel shows the
+last 200 lines of the agent's output (new lines within about 3 seconds), the files changed, the test runs and progress chips, with a
+Follow toggle. **Stop run** cancels the GitHub Actions run and puts the card back in Ready for agents with a comment.
+
+GitHub serves a job's log only after it ends, so the app reads two files on the machine through `runner:host-exec`, written by
+`agent-run.sh` under the runner user's `~/agent-runs/`: `<run id>.log` (the output; a line may start with `HH:MM:SS `, commands
+start with `$`) and `<run id>.json` (`step` as picked, implement, pr, review or gate; `tool`, `model`, `reviewTool`, `files`, `added`,
+`removed`, `testsPassed`, `testsRunning`, `limitMinutes`, `startedAt`). Tokens, `ghp_`/`gho_`/`ghs_` values, bearer values and the
+app's own secrets are masked before the page sees a line. Writing the files in `agent-run.sh` is a change in rzvdaniel/automaton.
+
 ## Run it on its own
 
 The page and its scripts work only through an Automaton Runner, and the Pick up and Verify Actions run only in Automaton (Verify reads the installed version with the app's `server:read` key, `APP_AUTOMATON_API_KEY`; `actions/verify/board.py` is a copy of `actions/pick/board.py`, because each Action runs from its own folder). Run on its own, the app starts and shows the queue (give it `AGENT_GH_TOKEN`) but cannot change any machine. Run it with a compose file of the `python:3.12-slim` image running `python main.py` from the built `dist` folder, port 8080, the variables above, and a volume on `/app/data` (`AUTOMATON_APP_DATA_DIR`) for the last results; keep it behind your own login. Its tests need only Python 3.12:

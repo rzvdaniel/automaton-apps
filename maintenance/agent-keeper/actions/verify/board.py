@@ -495,6 +495,27 @@ def retry(gh: GitHub, config: Config, repo: str, number: int) -> str:
     return "Started."
 
 
+def stop_run(gh: GitHub, config: Config, repo: str, number: int, run_id: int) -> str:
+    """Cancels a running agent run and puts its card back in Ready for agents with a comment. Only a run that is in flight can be named."""
+    if not any(r.get("id") == run_id for r in active_workflow_runs(gh, config)):
+        raise BoardError("That run is not running any more.")
+    board = load_board(gh, config)
+    card = next((c for c in board["cards"] if c["repo"] == repo and c["number"] == number), None)
+    if not card or card["short"] not in config.repos:
+        raise BoardError("That card is not on the board.")
+    gh.request("POST", f"/repos/{config.full(HOME_REPO)}/actions/runs/{run_id}/cancel")
+    try:
+        gh.request("DELETE", f"/repos/{repo}/issues/{number}/labels/agent:go")
+    except BoardError:
+        pass  # already gone
+    try:
+        move(gh, board, card, READY)
+    except BoardError:
+        pass
+    gh.request("POST", f"/repos/{repo}/issues/{number}/comments", {"body": "Agent run stopped from Agent Keeper; the card is back in Ready for agents."})
+    return "Run stopped; the card is back in Ready for agents."
+
+
 def sync_verify(gh: GitHub, board: dict, config: Config) -> list:
     """Cards in Verify whose linked PR merged move to Done; open cards whose linked PRs all closed unmerged move back to Ready for agents."""
     moved = []
@@ -728,7 +749,7 @@ def snapshot(gh: GitHub, config: Config, now: float | None = None) -> dict:
         for run in listing.get("workflow_runs") or []:
             started = _ts(run.get("run_started_at") or run.get("created_at"))
             ended = _ts(run.get("updated_at"))
-            runs.append({"title": run.get("display_title") or run.get("name") or "", "result": run.get("conclusion") or run.get("status") or "",
+            runs.append({"id": run.get("id"), "title": run.get("display_title") or run.get("name") or "", "result": run.get("conclusion") or run.get("status") or "",
                          "url": run.get("html_url") or "", "startedAt": started, "endedAt": ended if run.get("status") == "completed" else None})
     except BoardError:
         pass
@@ -762,7 +783,8 @@ def snapshot(gh: GitHub, config: Config, now: float | None = None) -> dict:
         "usage": tool_usage(records, now),
         "agent": {"tool": config.agent_cli or "claude", "model": config.agent_model},
         "now": now,
-        "running": [brief(c, status=c["status"], started=_ts(next((r for r in runs if r["endedAt"] is None), {}).get("startedAt")))
+        "running": [brief(c, status=c["status"], started=_ts(next((r for r in runs if r["endedAt"] is None), {}).get("startedAt")),
+                          runId=next((r.get("id") for r in runs if r["endedAt"] is None), None))
                     for c in mine if (c["repo"], c["number"]) in taken],
         "failed": failed,
         "verify": [brief(c) for c in mine if c["status"] == REVIEW],

@@ -120,6 +120,66 @@ def build_request(settings: Settings, action: str, token: str | None) -> dict:
     return {"script": header + read_script(action), "stdin": stdin, "timeoutSeconds": TIMEOUTS[action]}
 
 
+RUN_ID = re.compile(r"^[0-9]{1,20}$")
+LIVE_LINES = 200
+SECRET_SHAPES = re.compile(
+    r"(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_\-]{16,}|AIza[A-Za-z0-9_\-]{20,}|"
+    r"(?i:bearer)\s+[A-Za-z0-9._~+/=\-]{12,}|(?i:(?:token|secret|password|api[_-]?key)\s*[=:]\s*)[^\s'\"]{8,})")
+
+
+def build_live_request(settings: Settings, run_id: str) -> dict:
+    """The host-exec body that reads one run's output and progress files; the run id is digits only."""
+    if not isinstance(run_id, str) or not RUN_ID.match(run_id):
+        raise ValueError("Say which run.")
+    header = "".join(f"{key}={shlex.quote(value)}\n" for key, value in (("AK_USER", settings.user), ("AK_RUN", run_id)))
+    parts = []
+    for name in ("common.sh", "live.sh"):
+        with open(os.path.join(HERE, "scripts", name), encoding="utf-8") as handle:
+            parts.append(handle.read())
+    return {"script": header + "\n".join(parts), "stdin": None, "timeoutSeconds": 20}
+
+
+def mask(text: str, secrets=()) -> str:
+    """Hides tokens in text shown to the page: the saved secrets' values, GitHub and API token shapes, bearer values."""
+    text = text or ""
+    for value in secrets:
+        if value and len(value) >= 6:
+            text = text.replace(value, "***")
+    return SECRET_SHAPES.sub("***", text)
+
+
+def parse_live(output: str, secrets=()) -> dict:
+    """Splits the live script's answer into the progress figures and the last lines of output, all masked."""
+    head, _, rest = (output or "").partition("\n---\n")
+    info = {}
+    for line in head.splitlines():
+        if line.startswith("json="):
+            try:
+                value = json.loads(line[5:] or "null")
+                info = value if isinstance(value, dict) else {}
+            except ValueError:
+                info = {}
+
+    def number(key):
+        value = info.get(key)
+        return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 10**9 else None
+
+    def text(key):
+        value = info.get(key)
+        return mask(value, secrets)[:60] if isinstance(value, str) else None
+    lines = []
+    for raw in rest.splitlines()[-LIVE_LINES:]:
+        raw = mask(raw, secrets)[:400]
+        match = re.match(r"^(\d{2}:\d{2}:\d{2})\s+(.*)$", raw)
+        at, body = (match.group(1), match.group(2)) if match else ("", raw)
+        lines.append({"t": at, "text": body, "cmd": body.lstrip().startswith("$")})
+    step = text("step")
+    return {"step": step if step in ("picked", "implement", "pr", "review", "gate") else None, "tool": text("tool"), "model": text("model"),
+            "reviewTool": text("reviewTool"), "files": number("files"), "added": number("added"), "removed": number("removed"),
+            "testsPassed": number("testsPassed"), "testsRunning": number("testsRunning"), "limitMinutes": number("limitMinutes"),
+            "startedAt": number("startedAt"), "lines": lines, "found": bool(info or lines)}
+
+
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
