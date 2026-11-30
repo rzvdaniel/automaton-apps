@@ -103,7 +103,8 @@ def build_request(settings: Settings, action: str, token: str | None) -> dict:
         raise ValueError("That does not look like a runner token (letters, digits, - and _ only).")
     header = "".join(f"{key}={shlex.quote(value)}\n" for key, value in
                      (("AK_USER", settings.user), ("AK_URL", settings.github_url), ("AK_NAME", settings.name), ("AK_LABELS", settings.labels),
-                      ("AK_DOCKER", "true" if settings.docker else "false"), ("AK_PARALLEL", settings.parallel)))
+                      ("AK_DOCKER", "true" if settings.docker else "false"), ("AK_PARALLEL", settings.parallel),
+                      ("AK_MUSE", "true" if any(a.cli == "muse" for a in settings.pool) else "false")))
     stdin = (token + "\n") if token and action in ("setup", "remove") else None
     return {"script": header + read_script(action), "stdin": stdin, "timeoutSeconds": TIMEOUTS[action]}
 

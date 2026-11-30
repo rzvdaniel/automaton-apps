@@ -52,9 +52,9 @@
     return '<div class="a-stat' + (tone ? " a-stat--" + tone : "") + '"><div class="a-stat__label">' + esc(label) + '</div><div class="a-stat__value">' + esc(value) + '</div><div class="a-stat__hint">' + esc(hint) + "</div></div>";
   }
 
-  var TOOLS = { agy: "Gemini", claude: "Claude" };
+  var TOOLS = { agy: "Gemini", claude: "Claude", muse: "Muse" };
   function toolName(t) { return TOOLS[t] || t; }
-  function chip(t, text) { return '<span class="chip chip--' + esc(t === "agy" ? "gemini" : t === "claude" ? "claude" : "other") + '">' + esc(text || toolName(t)) + "</span>"; }
+  function chip(t, text) { return '<span class="chip chip--' + esc(t === "agy" ? "gemini" : t === "claude" ? "claude" : t === "muse" ? "muse" : "other") + '">' + esc(text || toolName(t)) + "</span>"; }
   function mins(m) {
     m = Math.round(m || 0);
     return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + ("0" + (m % 60)).slice(-2) + " min";
@@ -192,7 +192,7 @@
 
   function agentCards(p) {
     var u = (queue && queue.ok && queue.data.usage) || {}, q = queue && queue.ok ? queue.data : null, t = p.tools || {};
-    var keys = ["agy", "claude"].filter(function (k) { return t[k] || u[k]; });
+    var keys = ["agy", "claude", "muse"].filter(function (k) { return t[k] || u[k]; });
     Object.keys(u).forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); });
     poolRows().forEach(function (r) { if (keys.indexOf(r.cli) < 0) keys.push(r.cli); });
     if (!keys.length) return "";
@@ -203,7 +203,7 @@
       var working = !!(q && q.running.length && (q.agent || {}).tool === k);
       var roles = poolRole(pool, k);
       var lim = pool.filter(function (r) { return r.cli === k && r.limitedUntil; })[0];
-      var colour = k === "agy" ? "#3b74e0" : "";
+      var colour = k === "agy" ? "#3b74e0" : k === "muse" ? "#8a4fd0" : "";
       var bar = function (v) { return '<div class="bar"><i style="width:' + v + "%" + (colour ? ";background:" + colour : "") + '"></i></div>'; };
       var fb = (q && q.tools && q.tools[k] || {}).fallbacks;
       html += '<div class="a-card agent"><div class="a-card__head"><h2 class="a-card__title"><span class="sw" style="' + (colour ? "background:" + colour : "") + '"></span>' + esc(toolName(k)) + '</h2><span class="a-pill ' + (lim ? "a-pill--warning" : working ? "a-pill--running" : "a-pill--ok") + '">' + (lim ? "limited until " + untilText(lim.limitedUntil) : working ? "working" : t[k] ? "ready" : "no runs lately") + "</span></div>" +
@@ -231,7 +231,7 @@
     html += '<div class="tiles4">' + tile("GitHub runner", runnerPill, running ? ref(running) : p.job ? "working" : "idle", esc(p.runnerName || state.config.name) + esc(since), "", running ? "" : " tile__value--text");
     html += p.diskTotal ? diskTile("Main disk", "/", p.diskUsed, p.diskTotal) : tile("Main disk", "", "?", "The disk could not be read.");
     if (p.dockerTotal) html += diskTile("Docker data", p.dockerPath || "", p.dockerUsed, p.dockerTotal);
-    html += tile("Agents", '<span class="a-pill a-pill--ok">' + Object.keys(p.tools || {}).filter(function (k) { return k === "agy" || k === "claude"; }).length + " ready</span>", today + (today === 1 ? " run" : " runs"),
+    html += tile("Agents", '<span class="a-pill a-pill--ok">' + Object.keys(p.tools || {}).filter(function (k) { return k === "agy" || k === "claude" || k === "muse"; }).length + " ready</span>", today + (today === 1 ? " run" : " runs"),
       "today" + (split.length ? " · " + esc(split.join(", ")) : "") + " · " + esc(mins(time)) + " of agent time") + "</div>";
     html += agentCards(p);
     html += '<p class="a-hint">Measured from Agent Keeper\'s own runs (the "Agent run:" line each run comments on its issue); bars show busy time out of the window (5 hours, or the week\'s 168). One card per agent tool found on this machine. The tools do not report their plan limits, so none are shown.</p>';
@@ -242,6 +242,7 @@
     html += '<div class="two"><div class="a-card"><div class="a-card__head"><h2 class="a-card__title">Agent tools</h2>' + (updates ? '<span class="a-pill a-pill--warning">' + updates + (updates === 1 ? " update" : " updates") + "</span>" : "") + "</div>" +
       '<div class="a-table-wrap"><table class="a-table"><thead><tr><th>Tool</th><th>Installed</th><th>Used for</th><th>Status</th></tr></thead><tbody>' +
       (t.agy ? toolRow("Antigravity (agy)", "agy", t.agy, used("agy", "not chosen"), "updates itself") : "") + toolRow("Claude Code", "claude", t.claude, used("claude", "not chosen")) +
+      (t.muse ? toolRow("Muse Code (muse)", "muse", t.muse, used("muse", "not chosen"), "updates itself") : "") +
       toolRow("gh", "gh", t.gh, "GitHub") + toolRow("Docker", "docker", t.docker, "builds, tests", "updated by apt") + toolRow("git", "git", t.git, "worktrees", "updated by apt") + toolRow("Actions runner", "runner", t.runner, "runs the jobs", "updates itself") +
       '</tbody></table></div><div class="card-end"><span class="a-muted small">Read ' + esc(when(state.status.at)) + ", refreshed every 5 minutes while this page is open." + '</span><span><button class="a-btn" type="button" id="refresh"' + locked + '>Refresh</button> <button class="a-btn" type="button" id="update"' + locked + '>Update tools</button></span></div></div>';
     var repo = (p.url || state.config.repo || "").replace(/^https?:\/\/github\.com\//, "");

@@ -1,5 +1,7 @@
 import json
 import os
+import re
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -195,6 +197,43 @@ class DiskAndLatestTests(unittest.TestCase):
         with self.assertRaises(keeper.ConfigError):
             settings(AGENT_PARALLEL="3")
         self.assertIn("AK_PARALLEL=2", keeper.build_request(settings(AGENT_PARALLEL="2"), "setup", None)["script"])
+
+
+class MuseSetupTests(unittest.TestCase):
+    def test_header_says_whether_the_pool_has_muse(self):
+        self.assertIn("AK_MUSE=false\n", keeper.build_request(settings(), "setup", None)["script"])
+        pool = keeper.build_request(settings(AGENT_POOL="claude:sonnet:opus muse:muse-spark-1.3:muse-spark-1.3"), "setup", None)
+        self.assertIn("AK_MUSE=true\n", pool["script"])
+
+    def test_setup_installs_the_apparmor_profile_only_for_muse(self):
+        text = keeper.read_script("setup")
+        start = text.index('if [ "${AK_MUSE:-false}" = "true" ]')
+        block = text[start:text.index('\nfi\n', start) + 4].replace("/etc/apparmor.d", "$AA")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = tmp.replace("\\", "/")
+            aa, bin_dir, log = tmp + "/apparmor.d", tmp + "/bin", tmp + "/log"
+            os.makedirs(aa)
+            os.makedirs(bin_dir)
+            with open(bin_dir + "/apparmor_parser", "w", newline="\n") as handle:
+                handle.write('#!/bin/sh\necho "apparmor_parser $*" >> "' + log + '"\n')
+            os.chmod(bin_dir + "/apparmor_parser", 0o755)
+            head = f'log() {{ echo "== $*"; }}\nhave() {{ command -v "$1" >/dev/null 2>&1; }}\nAK_USER=agent\nAK_HOME=/home/agent\nPATH="{re.sub(r"^([A-Za-z]):", lambda m: "/" + m.group(1).lower(), bin_dir)}:$PATH"\nAA="{aa}"\n'
+
+            def run(muse):
+                done = subprocess.run([shutil.which("bash") or "bash", "-s"], input=(head + "AK_MUSE=" + muse + "\n" + block).encode(), capture_output=True)
+                return subprocess.CompletedProcess(done.args, done.returncode, done.stdout.decode(), done.stderr.decode())
+            self.assertEqual(run("false").returncode, 0)
+            self.assertEqual(os.listdir(aa), [])
+            first = run("true")
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertIn("profile installed and loaded", first.stdout, first.stderr)
+            with open(aa + "/muse") as handle:
+                profile = handle.read()
+            self.assertIn("profile muse /home/agent/.local/bin/muse-bin-* flags=(unconfined) {\n  userns,\n", profile)
+            self.assertIn("include <tunables/global>", profile)
+            with open(log) as handle:
+                self.assertIn("apparmor_parser -r " + aa + "/muse", handle.read())
+            self.assertIn("profile already in place", run("true").stdout)
 
 
 class Fake(BaseHTTPRequestHandler):

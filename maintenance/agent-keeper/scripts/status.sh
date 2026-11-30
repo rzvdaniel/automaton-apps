@@ -21,6 +21,7 @@ fi
 echo "busy=$(pgrep -x Runner.Worker >/dev/null 2>&1 && echo yes || echo no)"
 echo "tool_claude=$(as_user 'claude --version' 2>/dev/null | head -1 || true)"
 echo "tool_agy=$(as_user 'agy --version' 2>/dev/null | head -1 || true)"
+echo "tool_muse=$(as_user 'muse --version' 2>/dev/null | head -1 || true)"
 echo "tool_gh=$(gh --version 2>/dev/null | head -1 | cut -d' ' -f3 || true)"
 echo "tool_git=$(git --version 2>/dev/null | cut -d' ' -f3 || true)"
 echo "tool_docker=$(docker --version 2>/dev/null | sed 's/Docker version //; s/,.*//' || true)"

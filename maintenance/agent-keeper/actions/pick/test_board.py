@@ -261,6 +261,42 @@ class PickTests(unittest.TestCase):
         self.assertTrue(saved)
         self.assertIn(("DELETE", "/repos/rzvdaniel/automaton/issues/1/labels/agent:failed", None), gh.calls)
 
+    def test_muse_in_the_pool(self):
+        env = {"AGENT_GH_TOKEN": "t"}
+        c = Config.from_env({**env, "AGENT_POOL": "claude:sonnet:opus muse:muse-spark-1.3:muse-spark-1.3"})
+        self.assertEqual(c.pool[1], board.Agent("muse", "muse-spark-1.3", "muse-spark-1.3"))
+        for bad in ("muse:sonnet:opus", "muse:gemini-4:muse-spark-1.3", "muse:muse-spark-1.3:x", "muse:muse-a:muse-b muse:muse-a:muse-b"):
+            with self.assertRaises(board.BoardError, msg=bad):
+                Config.from_env({**env, "AGENT_POOL": bad})
+        gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
+        board.pick_up(gh, Config.from_env({**env, "AGENT_POOL": "muse:muse-spark-1.3:muse-wonder-1.0"}))
+        self.assertEqual(gh.calls[0][2]["inputs"], {"repo": "rzvdaniel/automaton-apps", "number": "5", "agent_cli": "muse",
+                                                    "agent_model": "muse-spark-1.3", "review_cli": "muse", "review_model": "muse-wonder-1.0"})
+
+    def test_muse_limit_adapter(self):
+        now = 1_000_000.0
+        self.assertIsNone(board.muse_limit("all fine, 5 tests passed", now))
+        self.assertIsNone(board.muse_limit("GitHub API rate limit reached, retry later", now))
+        self.assertEqual(board.muse_limit("Window: 100% used, resets in 2h 10m", now), now + 7800)
+        self.assertEqual(board.muse_limit("Weekly usage limit reached, resets in 3d 4h", now), now + 3 * 86400 + 4 * 3600)
+        self.assertEqual(board.muse_limit("Window limit reached, resets in 45m", now), now + 2700)
+        self.assertEqual(board.muse_limit("usage limit reached, try later", now), now + 3600)
+        self.assertEqual(board.muse_limit("usage limit reached, resets in 900d", now), now + board.MAX_LIMIT)
+
+    def test_a_muse_note_limits_muse_and_not_claude(self):
+        import time
+        note = {"body": "Agent run hit the 90m time cap (tool muse, model muse-spark-1.3, 3 min, fallback: no) and was stopped.\n\n    Window: 100% used, resets in 1h 20m",
+                "url": "c", "createdAt": "2026-11-30T11:20:00Z", "author": {"login": "rzvdaniel-bot"}}
+        c = Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": "claude:sonnet:opus muse:muse-spark-1.3:muse-spark-1.3"})
+        gh = Fake([card(1, labels=["agent:failed"], comments=[note]), card(2)])
+        before = time.time()
+        out = board.pick_up(gh, c)
+        saved = [json.loads(call[2]["value"]) for call in gh.calls if call[0] in ("POST", "PATCH") and "variables" in call[1]]
+        self.assertEqual(list(saved[-1]), ["muse"])
+        self.assertAlmostEqual(saved[-1]["muse"], before + 4800, delta=60)
+        self.assertEqual(out["picked"], "rzvdaniel/automaton#1")  # the card went back to Ready and claude still has quota
+        self.assertEqual([call[2]["inputs"]["agent_cli"] for call in gh.calls if "dispatches" in call[1]], ["claude"])
+
     def test_a_stranger_cannot_set_a_limit_and_an_epoch_is_capped(self):
         note = {"body": "Agent run x: usage limit reached|99999999999", "url": "c", "createdAt": "2026-11-30T11:20:00Z", "author": {"login": "stranger"}}
         gh = Fake([card(1, labels=["agent:failed"], comments=[note]), card(2)])
