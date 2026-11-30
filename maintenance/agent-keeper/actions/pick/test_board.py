@@ -410,7 +410,12 @@ class OffBoardRunTests(unittest.TestCase):
 
     def test_an_old_pr_of_an_earlier_run_is_not_counted(self):
         gh, G = self.gh()
+        late = {"number": 1946, "url": "u", "state": "MERGED", "createdAt": "2026-11-30T10:00:00Z"}  # opened after the 08:30 run ended
+        orig = gh.graphql
+        gh.graphql = lambda q, v: {k: {"issue": dict(x["issue"], closedByPullRequestsReferences={"nodes": x["issue"]["closedByPullRequestsReferences"]["nodes"] + [late]})}
+                                   for k, x in orig(q, v).items()}
         old = board.off_board_records(gh, cfg(), [], self.NOW)
+        self.assertEqual([r["pr"]["number"] for r in old if r["number"] == 1941], [1945])
         self.assertEqual([r["number"] for r in old if r["pr"]], [1941])
 
 

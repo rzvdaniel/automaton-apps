@@ -350,8 +350,10 @@ def off_board_records(gh: GitHub, config: Config, board_cards: list, now: float)
                 prs.setdefault(pr["number"], pr)
         record = parse_agent_run(comment["body"]) or {}
         at = _ts(comment["createdAt"]) or 0
+        # the run's own pull request was opened while it ran: not before it started, not long after it ended (a later one mentioning the issue is another run's)
+        own = [p for p in prs.values() if not _ts(p.get("createdAt")) or _ts(p["createdAt"]) <= at + 600]
         cards.append({"repo": repo, "short": repo.split("/")[-1], "number": number, "title": node.get("title") or "", "url": node.get("url") or f"https://github.com/{repo}/issues/{number}",
-                      "comments": [comment], "prs": sorted(prs.values(), key=lambda p: p["number"]), "started": at - record.get("minutes", 0) * 60 - 300})
+                      "comments": [comment], "prs": sorted(own, key=lambda p: p["number"]), "started": at - record.get("minutes", 0) * 60 - 300})
     return agent_records(cards)
 
 
