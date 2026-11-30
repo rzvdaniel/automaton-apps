@@ -49,7 +49,7 @@ if [ "${AK_MUSE:-false}" = "true" ]; then
     if cmp -s "$profile" /etc/apparmor.d/muse; then
       echo "profile already in place"
     else
-      install -m 644 "$profile" /etc/apparmor.d/muse && apparmor_parser -r /etc/apparmor.d/muse && echo "profile installed and loaded"
+      install -m 644 "$profile" /etc/apparmor.d/muse && apparmor_parser -r /etc/apparmor.d/muse && echo "profile installed and loaded"         || echo "WARNING: could not load the Muse AppArmor profile; muse runs may fail with 'bubblewrap loopback setup not permitted'"
     fi
     rm -f "$profile"
   else
