@@ -3,5 +3,6 @@
 set -eu
 cd "$(dirname "$0")"
 ROOT=$(cd ../.. && pwd)
-python -m unittest discover -p 'test_*.py'
-(cd "$ROOT" && python tools/smoke_build.py maintenance/release-keeper)
+PYTHON=$(command -v python3 || command -v python)
+"$PYTHON" -m unittest discover -p 'test_*.py'
+(cd "$ROOT" && "$PYTHON" tools/smoke_build.py maintenance/release-keeper)

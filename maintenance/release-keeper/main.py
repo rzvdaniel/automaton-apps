@@ -3,7 +3,6 @@
 import hashlib
 import hmac
 import json
-import mimetypes
 import os
 import secrets
 import time
@@ -15,8 +14,16 @@ from report import generate_daily_report
 from store import Store
 
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
-DATA_DIR = os.environ.get("DATA_DIR", "data")
+DATA_DIR = os.environ.get("AUTOMATON_APP_DATA_DIR") or os.environ.get("DATA_DIR") or "data"
 DB_PATH = os.path.join(DATA_DIR, "release_keeper.db")
+
+UI_FILES = {
+    "index.html": "text/html; charset=utf-8",
+    "app.css": "text/css; charset=utf-8",
+    "app.js": "application/javascript; charset=utf-8",
+    "page.css": "text/css; charset=utf-8",
+    "page.js": "application/javascript; charset=utf-8",
+}
 
 _SESSION_SECRET = secrets.token_hex(32)
 
@@ -47,15 +54,19 @@ class ReleaseKeeperHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_file(self, path: str) -> None:
-        if not os.path.isfile(path):
+    def _send_ui_file(self, name: str) -> None:
+        content_type = UI_FILES.get(name)
+        if not content_type:
             self._send_json(404, {"error": "Not found"})
             return
-        ctype, _ = mimetypes.guess_type(path)
-        with open(path, "rb") as f:
+        full_path = os.path.join(UI_DIR, name)
+        if not os.path.isfile(full_path):
+            self._send_json(404, {"error": "Not found"})
+            return
+        with open(full_path, "rb") as f:
             data = f.read()
         self.send_response(200)
-        self.send_header("Content-Type", f"{ctype or 'application/octet-stream'}; charset=utf-8")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -97,15 +108,12 @@ class ReleaseKeeperHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/":
-            self._send_file(os.path.join(UI_DIR, "index.html"))
+            self._send_ui_file("index.html")
             return
 
         if path.startswith("/ui/"):
-            rel = os.path.normpath(path[4:]).lstrip(os.sep)
-            if ".." in rel:
-                self._send_json(403, {"error": "Forbidden"})
-                return
-            self._send_file(os.path.join(UI_DIR, rel))
+            name = path[4:]
+            self._send_ui_file(name)
             return
 
         if path == "/api/auth/status":
@@ -267,7 +275,7 @@ def make_server(host: str = "0.0.0.0", port: int = 8080, db_path: str = DB_PATH)
 
 
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", "8080"))
+    port = int(os.environ.get("AUTOMATON_PORT") or os.environ.get("PORT") or "8080")
     srv = make_server("0.0.0.0", port, DB_PATH)
     print(f"Release Keeper listening on :{port}", flush=True)
     srv.serve_forever()
