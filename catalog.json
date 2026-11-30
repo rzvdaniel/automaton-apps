@@ -116,7 +116,7 @@
       "summary": "Turns a machine that only has an Automaton Runner into a GitHub Actions agent machine, with no SSH.",
       "category": "Maintenance",
       "folder": "maintenance/agent-keeper",
-      "commit": "eeafcb3ccbf5515945dc916114d18e56e33a27fb",
+      "commit": "4a2873bcc668a721f7498b8502c4e01bfef3fb7b",
       "minServerVersion": "0.2.180",
       "permissions": [
         "runner:host-exec",
