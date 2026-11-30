@@ -129,16 +129,45 @@ class PickTests(unittest.TestCase):
         gh = Fake([card(1), card(2)])
         out = board.pick_up(gh, cfg())
         self.assertEqual(out["picked"], "rzvdaniel/automaton#1")
-        self.assertIn(("POST", "/repos/rzvdaniel/automaton/issues/1/labels", {"labels": ["agent:go"]}), gh.calls)
         self.assertIn(("move", "I1", "o-Running"), gh.calls)
-        self.assertFalse([c for c in gh.calls if "dispatches" in c[1]])
+        self.assertEqual(gh.calls[0][1], "/repos/rzvdaniel/automaton/actions/workflows/agent-issue.yml/dispatches")
+        self.assertEqual(gh.calls[0][2], {"ref": "main", "inputs": {"repo": "rzvdaniel/automaton", "number": "1"}})
+        self.assertFalse([c for c in gh.calls if "/labels" in c[1]])
 
-    def test_other_repo_is_dispatched_before_it_is_labelled(self):
+    def test_other_repo_is_dispatched_before_it_moves_to_running(self):
         gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
         board.pick_up(gh, cfg())
-        self.assertIn("dispatches", gh.calls[0][1])
+        self.assertEqual(gh.calls[0][1], "/repos/rzvdaniel/automaton/actions/workflows/agent-issue.yml/dispatches")
         self.assertEqual(gh.calls[0][2]["inputs"], {"repo": "rzvdaniel/automaton-apps", "number": "5"})
-        self.assertIn("labels", gh.calls[1][1])
+        self.assertEqual(gh.calls[1], ("move", "I5", "o-Running"))
+        self.assertFalse([c for c in gh.calls if "/labels" in c[1]])
+
+    def test_failed_dispatch_leaves_the_card_in_ready(self):
+        class Fails(Fake):
+            def request(self, method, path, body=None):
+                raise board.BoardError("GitHub answered HTTP 500.")
+        gh = Fails([card(5, repo="rzvdaniel/automaton-apps")])
+        with self.assertRaises(board.BoardError):
+            board.pick_up(gh, cfg())
+        self.assertFalse([c for c in gh.calls if c[0] == "move"])
+
+    RUN = {"id": 77, "status": "in_progress", "display_title": "x"}
+
+    def test_running_apps_card_with_an_active_run_holds_the_slot(self):
+        gh = Fake([card(5, "Running", repo="rzvdaniel/automaton-apps"), card(6)], runs=[self.RUN])
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["picked"], "")
+        self.assertFalse([c for c in gh.calls if "dispatches" in c[1]])
+
+    def test_ignore_run_leaves_the_ending_run_out(self):
+        gh = Fake([card(5, "Running", repo="rzvdaniel/automaton-apps"), card(6)], runs=[self.RUN])
+        out = board.pick_up(gh, cfg(), ignore_run="77")
+        self.assertEqual(out["picked"], "rzvdaniel/automaton#6")
+
+    def test_ignore_run_keeps_other_runs_busy(self):
+        gh = Fake([card(5, "Running", repo="rzvdaniel/automaton-apps"), card(6)], runs=[self.RUN])
+        out = board.pick_up(gh, cfg(), ignore_run="78")
+        self.assertEqual(out["picked"], "")
 
     def test_agent_choice_goes_as_dispatch_inputs(self):
         gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
@@ -155,6 +184,12 @@ class PickTests(unittest.TestCase):
         gh = Refuses([card(5, repo="rzvdaniel/automaton-apps")])
         board.pick_up(gh, cfg(agent_cli="agy"))
         self.assertEqual(gh.calls[1][2]["inputs"], {"repo": "rzvdaniel/automaton-apps", "number": "5"})
+
+    def test_ignored_run_input_is_digits_only(self):
+        import main
+        self.assertEqual(main.ignored_run('{"ignore_run": "123"}'), "123")
+        for raw in ("", "{}", "not json", '{"ignore_run": "1; rm"}', '{"ignore_run": null}', "[]"):
+            self.assertEqual(main.ignored_run(raw), "")
 
     def test_agent_choice_is_validated(self):
         env = {"AGENT_GH_TOKEN": "t"}

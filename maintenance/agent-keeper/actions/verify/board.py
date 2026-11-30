@@ -17,7 +17,7 @@ USER_AGENT = "Automaton-Agent-Keeper/1.0"
 READY, RUNNING, REVIEW, DONE, INBOX = "Ready for agents", "Running", "Verify", "Done", "Inbox"
 DEFAULT_REPOS = "automaton automaton-apps automaton-monster"
 DEFAULT_BOARD = "rzvdaniel/17"
-HOME_REPO = "automaton"  # agent-issue.yml and the runner live here; agent:go starts a run only here
+HOME_REPO = "automaton"  # agent-issue.yml and the runner live here; every repository is started by dispatching it here
 DONE_WHEN = re.compile(r"(^|\n)\W*Done when", re.I)
 OWNER_NAME = re.compile(r"^[A-Za-z0-9_.\-]+$")
 BOARD = re.compile(r"^([A-Za-z0-9_.\-]+)/([0-9]{1,6})$")
@@ -511,13 +511,15 @@ def queue_unblocked(gh: GitHub, board: dict, config: Config) -> list:
 ACTIVE_RUN_STATUSES = {"queued", "in_progress", "waiting", "pending", "requested"}
 
 
-def active_workflow_runs(gh: GitHub, config: Config) -> list:
-    """In-flight runs of agent-issue.yml in the home repository."""
+def active_workflow_runs(gh: GitHub, config: Config, ignore_run: str = "") -> list:
+    """In-flight runs of agent-issue.yml in the home repository, without the run named by ignore_run (the one that is ending and
+    kicked this pass: it must not block the next card)."""
     try:
         listing = gh.get(f"/repos/{config.full(HOME_REPO)}/actions/workflows/agent-issue.yml/runs?per_page=10") or {}
     except BoardError:
         return []
-    return [r for r in (listing.get("workflow_runs") or []) if r.get("status") in ACTIVE_RUN_STATUSES]
+    return [r for r in (listing.get("workflow_runs") or [])
+            if r.get("status") in ACTIVE_RUN_STATUSES and not (ignore_run and str(r.get("id")) == ignore_run)]
 
 
 def running_issues(gh: GitHub, config: Config) -> list:
@@ -531,27 +533,24 @@ def running_issues(gh: GitHub, config: Config) -> list:
 
 
 def start(gh: GitHub, config: Config, board: dict, card: dict, branch: str = "") -> None:
-    """Starts a run for a card: dispatch first (outside the home repository, or when a branch is given), then mark it taken, so a
-    failed dispatch never leaves agent:go blocking the queue."""
-    if card["short"] != HOME_REPO or branch:
-        path = f"/repos/{config.full(HOME_REPO)}/actions/workflows/agent-issue.yml/dispatches"
-        base = {"repo": card["repo"], "number": str(card["number"])}
-        extra = config.dispatch_inputs()
-        if branch:
-            extra["branch"] = branch
-        try:
-            gh.request("POST", path, {"ref": "main", "inputs": {**base, **extra}})
-        except BoardError as error:
-            # GitHub answers 422 for inputs the workflow does not declare yet: start the run on the repository variables instead.
-            if not extra or "HTTP 422" not in str(error):
-                raise
-            gh.request("POST", path, {"ref": "main", "inputs": base})
-    if not (card["short"] == HOME_REPO and branch):
-        gh.request("POST", f"/repos/{card['repo']}/issues/{card['number']}/labels", {"labels": ["agent:go"]})
+    """Starts a run for a card of any repository by dispatching agent-issue.yml in the home repository, then moves it to Running.
+    No label marks it: a queued or running agent-issue.yml run is what keeps the slot taken."""
+    path = f"/repos/{config.full(HOME_REPO)}/actions/workflows/agent-issue.yml/dispatches"
+    base = {"repo": card["repo"], "number": str(card["number"])}
+    extra = config.dispatch_inputs()
+    if branch:
+        extra["branch"] = branch
+    try:
+        gh.request("POST", path, {"ref": "main", "inputs": {**base, **extra}})
+    except BoardError as error:
+        # GitHub answers 422 for inputs the workflow does not declare yet: start the run on the repository variables instead.
+        if not extra or "HTTP 422" not in str(error):
+            raise
+        gh.request("POST", path, {"ref": "main", "inputs": base})
     try:
         move(gh, board, card, RUNNING)
     except BoardError:
-        pass  # the label already started the run; the board is only a view
+        pass  # the run already started; the board is only a view
 
 
 def retry(gh: GitHub, config: Config, repo: str, number: int) -> str:
@@ -641,19 +640,19 @@ def merged_pr_blocking(card: dict) -> dict | None:
     return pr
 
 
-def pick_up(gh: GitHub, config: Config, runner_ok=None) -> dict:
-    """One pass: card whose run opened a pull request -> Verify; Verify with merged PR -> Done or closed unmerged -> Ready; shape check -> Inbox; then start the top Ready card if a slot is free."""
+def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") -> dict:
+    """One pass (ignore_run: id of the agent-issue.yml run that is ending and started this pass; it does not count as busy): card whose run opened a pull request -> Verify; Verify with merged PR -> Done or closed unmerged -> Ready; shape check -> Inbox; then start the top Ready card if a slot is free."""
     result = {"picked": "", "message": "", "moved": []}
     runner_ok = runner_ok or runner_registered
     board = load_board(gh, config)
     home_running = [c for c in board["cards"]
-                    if c["status"] == RUNNING and c["short"] == HOME_REPO and c["short"] in config.repos
+                    if c["status"] == RUNNING and c["short"] in config.repos
                     and c["open"] and "agent:go" not in c["labels"]]
     taken = None
     active_home = []
     if home_running:
         taken = running_issues(gh, config)
-        untracked = max(0, len(active_workflow_runs(gh, config)) - len(taken))
+        untracked = max(0, len(active_workflow_runs(gh, config, ignore_run)) - len(taken))
         active_home = home_running[:untracked]
     active_home_ids = {c["item"] for c in active_home}
     for card in board["cards"]:
