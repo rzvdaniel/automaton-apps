@@ -2,6 +2,7 @@
 (() => {
   const $ = (s) => document.querySelector(s);
   const esc = (v) => (window.AutomatonUI && AutomatonUI.escapeHtml ? AutomatonUI.escapeHtml(String(v ?? "")) : String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
+  const safeHref = (u) => esc(/^(https:\/\/|#\/)/.test(String(u || "")) ? u : "#/now");
   const PAGE = 20;
 
   const ui = {
@@ -86,7 +87,7 @@
       ? `<ul class="a-list">${d.needs_you
           .map(
             (n) =>
-              `<li class="a-list__row"><span>${esc(n.title)}</span><a class="a-btn" href="${esc(n.href || "#/now")}" target="_blank" rel="noopener">${esc(n.action || "Open")}</a></li>`
+              `<li class="a-list__row"><span>${esc(n.title)}</span><a class="a-btn" href="${safeHref(n.href)}" target="_blank" rel="noopener">${esc(n.action || "Open")}</a></li>`
           )
           .join("")}</ul>`
       : `<div class="a-empty"><div class="a-empty__title">Nothing waiting</div></div>`;
@@ -327,7 +328,7 @@
         ["Test", fmtShort(r.test_at), ""],
       ])}
       <section class="a-card"><div class="a-card__head"><h3 class="a-card__title">Notes</h3>${
-        r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">GitHub</a>` : ""
+        r.url ? `<a href="${safeHref(r.url)}" target="_blank" rel="noopener">GitHub</a>` : ""
       }</div><div class="a-card__body rk-prose">${esc(r.notes || "No release notes.")}</div></section>`,
     };
   }
@@ -358,7 +359,7 @@
     ])}
     <section class="a-card">
       <div class="a-card__head"><h3 class="a-card__title">Lasting change</h3>${
-        l.url ? `<a href="${esc(l.url)}" target="_blank" rel="noopener">Issue on GitHub</a>` : ""
+        l.url ? `<a href="${safeHref(l.url)}" target="_blank" rel="noopener">Issue on GitHub</a>` : ""
       }</div>
       <div class="a-card__body rk-prose">${esc(l.change_text || "No description.")}${l.rec_text ? `\n\nRecommendation:\n${esc(l.rec_text)}` : ""}</div>
       ${

@@ -82,12 +82,19 @@ class ReleaseKeeperHandler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             return {}
 
+    @staticmethod
+    def _int(qs: dict, key: str, default: int) -> int:
+        try:
+            return int(qs.get(key, [str(default)])[0])
+        except ValueError:
+            return default
+
     def _is_authorized(self) -> bool:
         if is_automaton_env():
             return True
         admin_token = get_admin_token()
-        if not admin_token:
-            return True
+        if len(admin_token) < 16:
+            return False  # standalone needs RK_ADMIN_TOKEN of at least 16 characters
         auth = self.headers.get("Authorization", "")
         if auth.startswith("Bearer ") and hmac.compare_digest(auth[7:].strip(), admin_token):
             return True
@@ -97,6 +104,8 @@ class ReleaseKeeperHandler(BaseHTTPRequestHandler):
             k, _, v = part.strip().partition("=")
             if k == "rk_session" and hmac.compare_digest(v, expected):
                 return True
+        if auth or cookie:
+            time.sleep(1.0)  # a wrong try waits
         return False
 
     def do_GET(self) -> None:
@@ -122,7 +131,7 @@ class ReleaseKeeperHandler(BaseHTTPRequestHandler):
                 200,
                 {
                     "authenticated": self._is_authorized(),
-                    "requires_token": (not is_automaton_env()) and bool(get_admin_token()),
+                    "requires_token": not is_automaton_env(),
                     "viewer": self.headers.get("X-Automaton-Viewer-Login", "") if is_automaton_env() else "",
                 },
             )
@@ -158,8 +167,8 @@ class ReleaseKeeperHandler(BaseHTTPRequestHandler):
         if path == "/api/releases":
             f = qs.get("f", ["all"])[0]
             q = qs.get("q", [""])[0]
-            limit = min(100, max(1, int(qs.get("limit", ["20"])[0])))
-            offset = max(0, int(qs.get("offset", ["0"])[0]))
+            limit = min(100, max(1, self._int(qs, "limit", 20)))
+            offset = max(0, self._int(qs, "offset", 0))
             self._send_json(200, self.store.list_releases(f=f, q=q, limit=limit, offset=offset))
             return
 
@@ -176,8 +185,8 @@ class ReleaseKeeperHandler(BaseHTTPRequestHandler):
             f = qs.get("f", ["all"])[0]
             q = qs.get("q", [""])[0]
             date = qs.get("date", [""])[0]
-            limit = min(100, max(1, int(qs.get("limit", ["20"])[0])))
-            offset = max(0, int(qs.get("offset", ["0"])[0]))
+            limit = min(100, max(1, self._int(qs, "limit", 20)))
+            offset = max(0, self._int(qs, "offset", 0))
             self._send_json(200, self.store.list_reports(f=f, q=q, date=date, limit=limit, offset=offset))
             return
 
@@ -194,8 +203,8 @@ class ReleaseKeeperHandler(BaseHTTPRequestHandler):
             f = qs.get("f", ["all"])[0]
             area = qs.get("area", [""])[0]
             q = qs.get("q", [""])[0]
-            limit = min(100, max(1, int(qs.get("limit", ["20"])[0])))
-            offset = max(0, int(qs.get("offset", ["0"])[0]))
+            limit = min(100, max(1, self._int(qs, "limit", 20)))
+            offset = max(0, self._int(qs, "offset", 0))
             self._send_json(200, self.store.list_lessons(f=f, area=area, q=q, limit=limit, offset=offset))
             return
 
