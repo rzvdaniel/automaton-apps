@@ -98,7 +98,7 @@
       },
       {
         "name": "AGENT_POOL",
-        "description": "Coding agents in order of preference, each tool:model:strong-model (claude or agy), space separated. One is enough",
+        "description": "Coding agents in order of preference, each tool:model:strong-model (claude, agy or muse; a Muse model starts with muse-), space separated. One is enough",
         "default": "claude:sonnet:opus"
       },
       {

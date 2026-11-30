@@ -39,6 +39,25 @@ fi
 log "Claude Code"
 if [ ! -x "$AK_HOME/.local/bin/claude" ]; then as_user "curl -fsSL https://claude.ai/install.sh | bash -s -- $CLAUDE_CODE_VERSION"; fi
 
+# Muse Code (owner steps: install it as $AK_USER and run `muse login`): Ubuntu 24.04 stops its bubblewrap sandbox from creating a user
+# namespace ("bubblewrap loopback setup not permitted"), so an AppArmor profile for its binary allows userns. Only when the pool has muse.
+if [ "${AK_MUSE:-false}" = "true" ]; then
+  log "Muse Code sandbox (AppArmor)"
+  if have apparmor_parser && [ -d /etc/apparmor.d ]; then
+    profile="$(mktemp)"
+    printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile muse %s/.local/bin/muse-bin-* flags=(unconfined) {\n  userns,\n  include if exists <local/muse>\n}\n' "$AK_HOME" > "$profile"
+    if cmp -s "$profile" /etc/apparmor.d/muse; then
+      echo "profile already in place"
+    else
+      install -m 644 "$profile" /etc/apparmor.d/muse && apparmor_parser -r /etc/apparmor.d/muse && echo "profile installed and loaded"         || echo "WARNING: could not load the Muse AppArmor profile; muse runs may fail with 'bubblewrap loopback setup not permitted'"
+    fi
+    rm -f "$profile"
+  else
+    echo "AppArmor is not on this machine; nothing to install"
+  fi
+  [ -x "$AK_HOME/.local/bin/muse" ] || echo "Muse Code is not installed for $AK_USER yet: install it and run muse login as that user (owner steps)"
+fi
+
 log "runner software"
 if [ ! -x "$RUNNER_DIR/config.sh" ]; then
   case "$(uname -m)" in x86_64) arch=x64 ;; aarch64) arch=arm64 ;; *) echo "ERROR: unsupported CPU $(uname -m)"; exit 2 ;; esac

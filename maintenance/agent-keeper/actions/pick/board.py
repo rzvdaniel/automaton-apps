@@ -85,8 +85,8 @@ class Config:
 
 
 MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$")
-CLIS = ("claude", "agy")
-TOOL_NAMES = {"claude": "Claude Code", "agy": "Antigravity"}
+CLIS = ("claude", "agy", "muse")
+TOOL_NAMES = {"claude": "Claude Code", "agy": "Antigravity", "muse": "Muse Code"}
 CLAUDE_ALIASES = ("sonnet", "opus", "haiku")
 DEFAULT_POOL = "claude:sonnet:opus"
 LIMITS_VARIABLE = "AGENT_LIMITS"  # a repository variable on the home repository: {"claude": <epoch seconds the limit ends>}
@@ -110,7 +110,7 @@ def parse_pool(raw: str) -> list:
             raise BoardError(f"AGENT_POOL entry {item!r} must look like cli:model:strong, for example claude:sonnet:opus.")
         cli, model, strong = parts[0].lower(), parts[1], parts[2]
         if cli not in CLIS:
-            raise BoardError(f"AGENT_POOL entry {item!r}: the tool must be claude or agy.")
+            raise BoardError(f"AGENT_POOL entry {item!r}: the tool must be claude, agy or muse.")
         for name in (model, strong):
             if not MODEL_NAME.match(name):
                 raise BoardError(f"AGENT_POOL entry {item!r} has characters that are not allowed.")
@@ -118,6 +118,8 @@ def parse_pool(raw: str) -> list:
                 raise BoardError(f"AGENT_POOL entry {item!r}: {name} is not a Claude model.")
             if cli == "agy" and name in CLAUDE_ALIASES:
                 raise BoardError(f"AGENT_POOL entry {item!r}: {name} is a Claude alias, not an agy model.")
+            if cli == "muse" and not name.startswith("muse-"):
+                raise BoardError(f"AGENT_POOL entry {item!r}: {name} is not a Muse model (they start with muse-, for example muse-spark-1.3).")
         if any(a.cli == cli for a in agents):
             raise BoardError(f"AGENT_POOL lists {cli} twice; each tool is one agent.")
         agents.append(Agent(cli, model, strong))
@@ -176,7 +178,26 @@ def claude_limit(text: str, now: float):
     return float(now + 3600)
 
 
-ADAPTERS = {"claude": claude_limit}  # a tool without an adapter is always available
+_MUSE_WORDS = re.compile(r"(usage|window|weekly|session) limit|(window|weekly):\s*100%\s*used|out of (extra )?usage", re.I)
+_MUSE_RESET = re.compile(r"resets?\s+in\s+(?:(\d+)\s*d\w*\s*)?(?:(\d+)\s*h\w*\s*)?(?:(\d+)\s*m\w*)?", re.I)
+
+
+def muse_limit(text: str, now: float):
+    """Muse Code's output: None unless it says a usage limit was hit, else the epoch second the limit ends. Understands
+    "Window: 100% used, resets in 2h 10m" (days, hours and minutes); a limit message without a readable time counts as one hour."""
+    text = text or ""
+    if not _MUSE_WORDS.search(text):
+        return None
+    match = _MUSE_RESET.search(text)
+    if match and any(match.groups()):
+        days, hours, minutes = (int(g or 0) for g in match.groups())
+        seconds = days * 86400 + hours * 3600 + minutes * 60
+        if seconds > 0:
+            return float(now + min(seconds, MAX_LIMIT))
+    return float(now + 3600)
+
+
+ADAPTERS = {"claude": claude_limit, "muse": muse_limit}  # a tool without an adapter is always available
 
 
 def tool_limit(cli: str, text: str, now: float):
@@ -243,8 +264,10 @@ def learn_limits(gh, config, board: dict, now: float) -> dict:
         note = failure_comment(card)
         if not note or (note.get("author") or {}).get("login") not in TRUSTED_LOGINS:
             continue  # the repository is public: only the workflow's own note may say an agent is limited
-        for agent in config.pool:
-            until = tool_limit(agent.cli, note.get("body") or "", now)
+        body = note.get("body") or ""
+        named = re.search(r"\btool (\w+)", body)  # a note that names its tool is read for that tool first
+        for agent in sorted(config.pool, key=lambda a: a.cli != (named.group(1) if named else None)):
+            until = tool_limit(agent.cli, body, now)
             if until is None:
                 continue
             if until > limits.get(agent.cli, 0):
