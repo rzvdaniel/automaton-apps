@@ -623,13 +623,20 @@ class VerifyTests(unittest.TestCase):
 
 class StopRunTests(unittest.TestCase):
     def test_cancels_the_run_and_returns_the_card_to_ready(self):
-        gh = Fake([card(5, "Running", labels=["agent:go"])], taken=[("rzvdaniel/automaton", 5)], runs=[{"id": 77, "status": "in_progress"}])
+        gh = Fake([card(5, "Running", labels=["agent:go"])], taken=[("rzvdaniel/automaton", 5)], runs=[{"id": 77, "status": "in_progress", "display_title": "x #5"}])
         board.stop_run(gh, cfg(), "rzvdaniel/automaton", 5, 77)
         calls = [(m, p) for m, p, *_ in gh.calls]
         self.assertIn(("POST", "/repos/rzvdaniel/automaton/actions/runs/77/cancel"), calls)
         self.assertIn(("DELETE", "/repos/rzvdaniel/automaton/issues/5/labels/agent:go"), calls)
         self.assertIn(("move", "I5", "o-Ready for agents"), [c[:3] for c in gh.calls])
         self.assertTrue(any(m == "POST" and p.endswith("/issues/5/comments") for m, p in calls))
+
+    def test_refuses_another_cards_run(self):
+        runs = [{"id": 77, "status": "in_progress", "display_title": "t #5"}, {"id": 78, "status": "in_progress", "display_title": "t #6"}]
+        gh = Fake([card(5), card(6)], taken=[("rzvdaniel/automaton", 5), ("rzvdaniel/automaton", 6)], runs=runs)
+        with self.assertRaises(BoardError):
+            board.stop_run(gh, cfg(parallel=2), "rzvdaniel/automaton", 5, 78)
+        self.assertEqual(gh.calls, [])
 
     def test_refuses_a_run_that_is_not_in_flight(self):
         gh = Fake([card(5)], runs=[{"id": 77, "status": "completed"}])

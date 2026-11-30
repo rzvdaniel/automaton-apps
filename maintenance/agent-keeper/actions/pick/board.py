@@ -497,8 +497,12 @@ def retry(gh: GitHub, config: Config, repo: str, number: int) -> str:
 
 def stop_run(gh: GitHub, config: Config, repo: str, number: int, run_id: int) -> str:
     """Cancels a running agent run and puts its card back in Ready for agents with a comment. Only a run that is in flight can be named."""
-    if not any(r.get("id") == run_id for r in active_workflow_runs(gh, config)):
+    active = active_workflow_runs(gh, config)
+    if not any(r.get("id") == run_id for r in active):
         raise BoardError("That run is not running any more.")
+    mine = [{"id": r.get("id"), "title": r.get("display_title") or r.get("name") or "", "endedAt": None} for r in active]
+    if _run_for({"number": number}, mine, len(running_issues(gh, config))) != run_id:
+        raise BoardError("That run does not belong to this card.")
     board = load_board(gh, config)
     card = next((c for c in board["cards"] if c["repo"] == repo and c["number"] == number), None)
     if not card or card["short"] not in config.repos:
@@ -731,6 +735,16 @@ def runner_registered(gh: GitHub, config: Config) -> bool:
     return any(any(label.get("name") == "agent" for label in r.get("labels") or []) for r in runners)
 
 
+def _run_for(card: dict, runs: list, taken: int):
+    """The id of the in-flight run that belongs to this card, or None when it cannot be told: the run's title names the issue number,
+    or there is exactly one run and one running card."""
+    active = [r for r in runs if r["endedAt"] is None]
+    named = [r for r in active if re.search(rf"(?<![0-9]){card['number']}(?![0-9])", r.get("title") or "")]
+    if len(named) == 1:
+        return named[0].get("id")
+    return active[0].get("id") if len(active) == 1 and taken == 1 else None
+
+
 def snapshot(gh: GitHub, config: Config, now: float | None = None) -> dict:
     """What the Queue tab shows: running, failed, next up and the last runs of agent-issue.yml."""
     import time
@@ -784,7 +798,7 @@ def snapshot(gh: GitHub, config: Config, now: float | None = None) -> dict:
         "agent": {"tool": config.agent_cli or "claude", "model": config.agent_model},
         "now": now,
         "running": [brief(c, status=c["status"], started=_ts(next((r for r in runs if r["endedAt"] is None), {}).get("startedAt")),
-                          runId=next((r.get("id") for r in runs if r["endedAt"] is None), None))
+                          runId=_run_for(c, runs, len(taken)))
                     for c in mine if (c["repo"], c["number"]) in taken],
         "failed": failed,
         "verify": [brief(c) for c in mine if c["status"] == REVIEW],
