@@ -47,7 +47,7 @@ class Fake:
                 "items": {"nodes": [{"id": c["item"], "status": {"name": c["status"]}, "content": {
                     "number": c["number"], "title": c["title"], "state": "OPEN" if c.get("open", True) else "CLOSED", "body": c["body"], "url": c["url"], "repository": {"nameWithOwner": c["repo"]},
                     "labels": {"nodes": [{"name": n} for n in c["labels"]]}, "comments": {"nodes": c["comments"]},
-                    "closedByPullRequestsReferences": {"nodes": c["prs"]}, "timelineItems": {"nodes": []},
+                    "closedByPullRequestsReferences": {"nodes": c["prs"]}, "timelineItems": {"nodes": [{"source": p} for p in c.get("mentions", [])]},
                     "labelEvents": {"nodes": c.get("events", [])}}} for c in self.cards]}}}}
 
 
@@ -393,6 +393,20 @@ class MergedPrTests(unittest.TestCase):
         self.assertIn(("POST", "/repos/rzvdaniel/automaton/issues/1/comments",
                        {"body": "skipped: PR #7 already merged; close the issue or open a follow-up"}), gh.calls)
         self.assertFalse([c for c in gh.calls if c[:2] == ("POST", "/repos/rzvdaniel/automaton/issues/1/labels")])
+
+    def test_merged_pr_that_only_mentions_the_card_does_not_skip_it(self):
+        c = card(1)
+        c["mentions"] = [self.PR]
+        gh = Fake([c])
+        self.assertEqual(board.pick_up(gh, cfg())["picked"], "rzvdaniel/automaton#1")
+        self.assertNotIn(("move", "I1", "o-Done"), gh.calls)
+
+    def test_merged_pr_on_the_cards_own_branch_skips_it(self):
+        c = card(1)
+        c["mentions"] = [dict(self.PR, headRefName="agent/1-fix-it")]
+        gh = Fake([c, card(2)])
+        self.assertEqual(board.pick_up(gh, cfg())["picked"], "rzvdaniel/automaton#2")
+        self.assertIn(("move", "I1", "o-Done"), gh.calls)
 
     def test_newer_next_round_comment_is_picked(self):
         gh = Fake([card(1, prs=[self.PR], comments=[self.comment("Next round: fix the rest", "2026-11-29T12:00:00Z")])])
