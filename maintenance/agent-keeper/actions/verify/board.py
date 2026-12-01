@@ -1128,8 +1128,7 @@ def snapshot(gh: GitHub, config: Config, now: float | None = None) -> dict:
             "url": last_v.get("html_url") or "",
         }
     agent_busy = bool(taken) or any(r["endedAt"] is None for r in runs)
-    has_verify_cards = any(c["status"] == REVIEW and c["short"] in config.repos and c["open"] for c in mine)
-    waiting = "pick" if v_active else ("verify" if (agent_busy and config.verify_enabled and has_verify_cards) else None)
+    waiting = "pick" if v_active else ("verify" if (agent_busy and config.verify_enabled) else None)
     return {
         "records": records[:40],
         "tools": tool_summary(records[:40]),
