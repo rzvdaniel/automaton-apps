@@ -175,7 +175,7 @@ class PickTests(unittest.TestCase):
         gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
         board.pick_up(gh, Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": "agy:m-1:m-2"}))
         self.assertEqual(gh.calls[0][2]["inputs"], {"repo": "rzvdaniel/automaton-apps", "number": "5",
-                                                    "agent_cli": "agy", "agent_model": "m-1", "review_cli": "agy", "review_model": "m-2"})
+                                                    "agent_cli": "agy", "agent_model": "m-1", "review_cli": "claude", "review_model": "opus"})
 
     def test_inputs_the_workflow_does_not_know_fall_back(self):
         class Refuses(Fake):
@@ -238,7 +238,7 @@ class PickTests(unittest.TestCase):
         gh = Limited([card(1)])
         self.assertEqual(board.pick_up(gh, two)["picked"], "rzvdaniel/automaton#1")
         self.assertEqual(gh.calls[0][2]["inputs"]["agent_cli"], "agy")
-        self.assertEqual(gh.calls[0][2]["inputs"]["review_model"], "gemini-4-high")
+        self.assertEqual(gh.calls[0][2]["inputs"]["review_model"], "opus")
         self.assertEqual([a["limitedUntil"] for a in board.limit_states(two, {"claude": until}, time.time())], [until, None])
 
     def test_an_expired_limit_lets_the_next_card_start(self):
@@ -274,7 +274,22 @@ class PickTests(unittest.TestCase):
         gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
         board.pick_up(gh, Config.from_env({**env, "AGENT_POOL": "muse:muse-spark-1.3:muse-wonder-1.0"}))
         self.assertEqual(gh.calls[0][2]["inputs"], {"repo": "rzvdaniel/automaton-apps", "number": "5", "agent_cli": "muse",
-                                                    "agent_model": "muse-spark-1.3", "review_cli": "muse", "review_model": "muse-wonder-1.0"})
+                                                    "agent_model": "muse-spark-1.3", "review_cli": "claude", "review_model": "opus"})
+
+    def test_review_tool_not_claude_needs_a_self_hosted_finish_runner(self):
+        env = {"AGENT_GH_TOKEN": "t", "AGENT_REVIEW_CLI": "muse", "AGENT_REVIEW_MODEL": "muse-wonder-1.0"}
+        gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
+        out = board.pick_up(gh, Config.from_env(env))
+        self.assertEqual(out["picked"], "")
+        self.assertIn("needs a self-hosted runner", out["message"])
+        self.assertFalse([c for c in gh.calls if "dispatches" in c[1]])
+        gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
+        self.assertEqual(board.pick_up(gh, Config.from_env({**env, "AGENT_FINISH_RUNNER": "ubuntu-latest"}))["picked"], "")
+        gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
+        board.pick_up(gh, Config.from_env({**env, "AGENT_FINISH_RUNNER": "runner-02"}))
+        self.assertEqual(gh.calls[0][2]["inputs"]["review_cli"], "muse")
+        with self.assertRaises(board.BoardError):
+            Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_REVIEW_CLI": "bogus"})
 
     def test_muse_limit_adapter(self):
         now = 1_000_000.0

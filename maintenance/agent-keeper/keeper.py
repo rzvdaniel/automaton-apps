@@ -66,6 +66,10 @@ class Settings:
             self.pool, self.pool_notice = board.pool_from_env(self.agent_env)
         except board.BoardError as error:
             raise ConfigError(str(error).rstrip(".")) from None
+        review_cli = (env.get("AGENT_REVIEW_CLI", "").strip().lower() or "claude")
+        problem = board.review_problem(review_cli, env.get("AGENT_FINISH_RUNNER", ""))
+        if problem:  # shown in the Machine tab with the pool notice
+            self.pool_notice = (self.pool_notice + " " + problem).strip()
         self.board = (env.get("AGENT_BOARD", "").strip() or "rzvdaniel/17")
         self.repos = (env.get("AGENT_REPOS", "").strip() or "automaton automaton-apps automaton-monster")
         for value, pattern, label in ((self.name, NAME, "AGENT_RUNNER_NAME"), (self.labels, LABELS, "AGENT_RUNNER_LABELS"), (self.user, USER, "AGENT_RUNNER_USER")):
