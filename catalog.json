@@ -160,7 +160,7 @@
       "summary": "Your own branded page of the apps your server publishes, public or sign-in only.",
       "category": "Publishing",
       "folder": "publishing/front-keeper",
-      "commit": "67d164fbb86de992d8c5f353ba9510ed4f57c577",
+      "commit": "a3d388afb2509490b085b908f6ee061bcdc5dbbe",
       "minServerVersion": "0.2.180",
       "permissions": [],
       "publisher": {
