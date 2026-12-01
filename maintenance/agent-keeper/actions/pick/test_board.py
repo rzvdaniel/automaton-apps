@@ -812,6 +812,12 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual(calls[0][1], "/repos/rzvdaniel/automaton/actions/workflows/verify-release.yml/dispatches")
         self.assertEqual(calls[0][2]["inputs"], {"version": "1.2.3", "agent_cli": "agy", "agent_model": "gemini-4-high"})
 
+    def test_verify_dispatches_for_new_version_with_no_cards_in_verify(self):
+        gh, calls = self._gh(cards=[], v_runs=[{"status": "completed", "conclusion": "success", "display_title": "1.2.2"}])
+        res = board.verify(gh, cfg(), get_version=lambda: "1.2.3")
+        self.assertTrue(res["started"])
+        self.assertEqual(calls[0][1], "/repos/rzvdaniel/automaton/actions/workflows/verify-release.yml/dispatches")
+
     def test_verify_skips_already_verified_unless_forced(self):
         card = {"id": "I1", "status": {"name": "Verify"}, "content": {
             "number": 5, "title": "T", "state": "OPEN", "body": "Done when ok", "url": "u",
