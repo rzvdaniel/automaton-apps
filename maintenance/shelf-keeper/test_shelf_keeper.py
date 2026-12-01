@@ -23,9 +23,7 @@ class Parsing(unittest.TestCase):
         zed = cards[0]
         self.assertEqual(zed["permissions"], ["x:read"])
         self.assertEqual(zed["sourceUrl"], "https://github.com/o/a/tree/" + "a" * 40 + "/tools/zed")
-        self.assertEqual(store.readme_url(zed), "https://raw.githubusercontent.com/o/a/" + "a" * 40 + "/tools/zed/README.md")
         self.assertEqual(cards[2]["folder"], "")  # unsafe folder dropped
-        self.assertEqual(store.readme_url(cards[2]), "")
 
     def test_not_a_catalog(self):
         self.assertEqual(store.parse_catalog("o/a", ["x"]), [])
@@ -94,12 +92,20 @@ class Server(unittest.TestCase):
         with self.assertRaises(OSError):
             fresh.apps()
 
-    def test_readme(self):
-        self.assertEqual(self.get("/api/readme?key=o%2Fa:zed"), {"text": "# Docs"})
+    def test_no_readme_endpoint(self):
         with self.assertRaises(urllib.error.HTTPError) as cm:
-            self.get("/api/readme?key=http://evil/x")
+            self.get("/api/readme?key=o%2Fa:zed")
         self.assertEqual(cm.exception.code, 404)
-        self.assertNotIn("evil", " ".join(self.calls))
+        self.assertFalse([u for u in self.calls if u.endswith("README.md")])
+
+    def test_optional_card_fields(self):
+        c = store.parse_catalog("o/a", {"apps": [{"id": "x", "name": "X", "icon": "javascript:1", "description": "D",
+            "screenshots": ["https://e.com/a.png", "http://e.com/b.png"], "tags": ["t", " "]}]})[0]
+        self.assertEqual((c["icon"], c["description"], c["screenshots"], c["tags"]), ("", "D", ["https://e.com/a.png"], ["t"]))
+
+    def test_logo_setting(self):
+        self.assertEqual(main.App({"LOGO_URL": "https://e.com/l.png"}, fetch=None).config()["logo"], "https://e.com/l.png")
+        self.assertEqual(main.App({"LOGO_URL": "javascript:x"}, fetch=None).config()["logo"], "")
 
     def test_page_and_health(self):
         self.assertIn(b"shelf-keeper.js", urllib.request.urlopen(self.url + "/").read())
@@ -107,8 +113,15 @@ class Server(unittest.TestCase):
 
     def test_page_script_has_search_filter_detail(self):
         js = (main.HERE / "shelf-keeper.js").read_text()
-        for needle in ("type=\"search\"", "data-cat", "#/app/", "Permissions it asks for", "escapeHtml", "api/readme"):
+        for needle in ("type=\"search\"", "data-cat", "#/app/", "Show more", "show", "escapeHtml", "About"):
             self.assertIn(needle, js)
+
+    def test_app_page_has_no_readme_or_docs(self):
+        js = (main.HERE / "shelf-keeper.js").read_text()
+        for banned in ("readme", "README", "Docs", "api/readme"):
+            self.assertNotIn(banned, js)
+        self.assertIn("-webkit-line-clamp: 2", (main.HERE / "shelf-keeper.css").read_text())
+        self.assertIn("height: 100%", (main.HERE / "shelf-keeper.css").read_text())
 
 
 if __name__ == "__main__":

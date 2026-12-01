@@ -4,7 +4,6 @@
   GET /                 the page
   GET /api/config       title, intro and accent colour (settings)
   GET /api/apps         the merged cards of every configured catalog.json (read live)
-  GET /api/readme?key=  the README of one listed app
   GET /health
 
 Inside Automaton the platform decides who may open the page (public or Automaton sign-in), so the app has no login.
@@ -20,14 +19,13 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import URLError
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 import store
 
 HERE = Path(__file__).parent
 CACHE_SECONDS = 300
-README_LIMIT = 200_000
 
 
 class App:
@@ -37,15 +35,15 @@ class App:
         self.title = (env.get("TITLE", "").strip() or store.DEFAULT_TITLE)[:80]
         self.intro = env.get("INTRO", "").strip()[:500]
         self.accent = store.clean_accent(env.get("ACCENT_COLOR", ""))
+        self.logo = store.safe_url(env.get("LOGO_URL", "").strip())
         self.sources = store.parse_sources(env.get("CATALOGS", ""))
         self.fetch = fetch or self.fetch_http
         self.lock = threading.Lock()
         self.refresh = threading.Lock()
         self.cached: tuple[float, list[dict]] | None = None
-        self.readmes: dict[str, tuple[float, str]] = {}
 
     def config(self) -> dict:
-        return {"title": self.title, "intro": self.intro, "accent": self.accent}
+        return {"title": self.title, "intro": self.intro, "accent": self.accent, "logo": self.logo}
 
     @staticmethod
     def fetch_http(url: str, limit: int = 8_000_000) -> bytes:
@@ -84,23 +82,6 @@ class App:
                 self.cached = (self.now(), cards)
                 return cards
 
-    def readme(self, key: str) -> str:
-        card = next((c for c in self.apps() if c["key"] == key), None)
-        url = store.readme_url(card) if card else ""
-        if not url:
-            raise LookupError("no such app")
-        with self.lock:
-            hit = self.readmes.get(url)
-            if hit and self.now() - hit[0] < CACHE_SECONDS:
-                return hit[1]
-        try:
-            text = self.fetch(url, README_LIMIT).decode("utf-8", "replace")
-        except (URLError, OSError):
-            text = ""
-        with self.lock:
-            self.readmes[url] = (self.now(), text)
-        return text
-
 
 def make_handler(app: App, page: bytes):
     class Handler(BaseHTTPRequestHandler):
@@ -129,13 +110,9 @@ def make_handler(app: App, page: bytes):
                 self.reply(200, (HERE / path.lstrip("/")).read_bytes(), kind, "no-cache")
             elif path == "/api/config":
                 self.reply(200, json.dumps(app.config()).encode())
-            elif path in ("/api/apps", "/api/readme"):
+            elif path in ("/api/apps",):
                 try:
-                    if path == "/api/apps":
-                        self.reply(200, json.dumps(app.apps()).encode())
-                    else:
-                        key = parse_qs(parts.query).get("key", [""])[0]
-                        self.reply(200, json.dumps({"text": app.readme(key)}).encode())
+                    self.reply(200, json.dumps(app.apps()).encode())
                 except LookupError as error:
                     self.reply(404, json.dumps({"error": str(error)}).encode())
                 except (URLError, OSError, ValueError):
