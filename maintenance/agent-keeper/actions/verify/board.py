@@ -763,6 +763,17 @@ def active_workflow_runs(gh: GitHub, config: Config, ignore_run: str = "") -> li
             if r.get("status") in ACTIVE_RUN_STATUSES and not (ignore_run and str(r.get("id")) == ignore_run)]
 
 
+def runs_in_flight(gh: GitHub, config: Config, ignore_run: str = "") -> int:
+    """How many agent-issue.yml runs are queued or running (#2045). GitHub keeps one waiting run per concurrency group and cancels
+    the rest, so a card starts only while this is below parallel. When the runs cannot be listed, the slot counts as taken."""
+    try:
+        listing = gh.get(f"/repos/{config.full(HOME_REPO)}/actions/workflows/agent-issue.yml/runs?per_page=10") or {}
+    except BoardError:
+        return config.parallel
+    return sum(1 for r in (listing.get("workflow_runs") or [])
+               if r.get("status") in ACTIVE_RUN_STATUSES and not (ignore_run and str(r.get("id")) == ignore_run))
+
+
 def running_issues(gh: GitHub, config: Config) -> list:
     """Open issues labelled agent:go in the picked repositories."""
     found = []
@@ -812,7 +823,7 @@ def retry(gh: GitHub, config: Config, repo: str, number: int) -> str:
     card["labels"].remove("agent:failed")
     if not shaped(card):
         raise BoardError("The card has no Done when, so it cannot start.")
-    if len(running_issues(gh, config)) >= config.parallel:
+    if len(running_issues(gh, config)) >= config.parallel or runs_in_flight(gh, config) >= config.parallel:
         if card["status"] != READY:
             move(gh, board, card, READY)
         return "Another run is going; the card is back in Ready for agents and starts when it ends."
@@ -906,6 +917,9 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
             taken.append(key)
     if len(taken) >= config.parallel:
         result["message"] = "An agent:go issue is open; nothing to pick."
+        return result
+    if runs_in_flight(gh, config, ignore_run) >= config.parallel:
+        result["message"] = "An agent run is queued or running; nothing to pick."
         return result
     import time
     now = time.time()

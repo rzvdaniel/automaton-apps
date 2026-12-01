@@ -161,6 +161,22 @@ class PickTests(unittest.TestCase):
         self.assertEqual(out["picked"], "")
         self.assertFalse([c for c in gh.calls if "dispatches" in c[1]])
 
+    def test_a_queued_run_holds_the_slot_without_a_running_card(self):
+        gh = Fake([card(6), card(7)], runs=[{"id": 80, "status": "queued", "display_title": "x"}])
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["picked"], "")
+        self.assertFalse([c for c in gh.calls if "dispatches" in c[1]])
+
+    def test_runs_that_cannot_be_listed_hold_the_slot(self):
+        class NoRuns(Fake):
+            def get(self, path):
+                if "/actions/workflows/agent-issue.yml/runs" in path:
+                    raise board.BoardError("GitHub answered HTTP 403.")
+                return super().get(path)
+        gh = NoRuns([card(6)])
+        self.assertEqual(board.pick_up(gh, cfg())["picked"], "")
+        self.assertFalse([c for c in gh.calls if "dispatches" in c[1]])
+
     def test_ignore_run_leaves_the_ending_run_out(self):
         gh = Fake([card(5, "Running", repo="rzvdaniel/automaton-apps"), card(6)], runs=[self.RUN])
         out = board.pick_up(gh, cfg(), ignore_run="77")
