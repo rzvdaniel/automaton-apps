@@ -43,10 +43,17 @@ class Config:
     verify_enabled: bool = True
     api_base_url: str = ""
     api_key: str = ""
+    review_cli: str = "claude"
+    review_model: str = "opus"
+    finish_runner: str = ""
+
+    def review_problem(self) -> str:
+        """Why the review settings cannot work, or "". The finish step runs on GitHub-hosted runners unless AGENT_FINISH_RUNNER names a self-hosted one, and only Claude Code is installed there."""
+        return review_problem(self.review_cli, self.finish_runner)
 
     def dispatch_inputs(self, agent: "Agent") -> dict:
-        """Implementation on the agent's default model; the review and security pass as a fresh session on its strong model."""
-        return {"agent_cli": agent.cli, "agent_model": agent.model, "review_cli": agent.cli, "review_model": agent.strong}
+        """Implementation on the agent's default model; the review and security pass run on the review settings (AGENT_REVIEW_CLI/AGENT_REVIEW_MODEL), whatever tool wrote the code."""
+        return {"agent_cli": agent.cli, "agent_model": agent.model, "review_cli": self.review_cli, "review_model": self.review_model}
 
     def verify_dispatch_inputs(self, agent: "Agent", version: str = "") -> dict:
         """Inputs for verify-release.yml: version plus the tool and the strong model of the chosen agent."""
@@ -76,9 +83,16 @@ class Config:
             verify_enabled = False
         else:
             raise BoardError("VERIFY_ENABLED must be true or false.")
+        review_cli = (env.get("AGENT_REVIEW_CLI") or "").strip().lower() or "claude"
+        review_model = (env.get("AGENT_REVIEW_MODEL") or "").strip() or ("opus" if review_cli == "claude" else "")
+        if review_cli not in CLIS:
+            raise BoardError("AGENT_REVIEW_CLI must be claude, agy or muse.")
+        if not review_model or not MODEL_NAME.match(review_model):
+            raise BoardError("AGENT_REVIEW_MODEL must be set to a model name of the review tool.")
         api_base_url = (env.get("AUTOMATON_API_URL") or env.get("API_BASE_URL") or "").strip().rstrip("/")
         return cls(token, match.group(1), int(match.group(2)), repos, int(raw), runner_repo,
-                   pool, notice, verify_enabled, api_base_url, (env.get("APP_AUTOMATON_API_KEY") or "").strip())
+                   pool, notice, verify_enabled, api_base_url, (env.get("APP_AUTOMATON_API_KEY") or "").strip(),
+                   review_cli, review_model, (env.get("AGENT_FINISH_RUNNER") or "").strip())
 
     def full(self, repo: str) -> str:
         return repo if "/" in repo else f"{self.owner}/{repo}"
@@ -92,6 +106,19 @@ DEFAULT_POOL = "claude:sonnet:opus"
 LIMITS_VARIABLE = "AGENT_LIMITS"  # a repository variable on the home repository: {"claude": <epoch seconds the limit ends>}
 LEGACY_KEYS = ("AGENT_CLI", "AGENT_MODEL", "AGENT_REVIEW_CLI", "AGENT_REVIEW_MODEL", "AGENT_FALLBACK_CLI", "AGENT_FALLBACK_MODEL",
                "AGENT_VERIFY_CLI", "AGENT_VERIFY_MODEL")
+
+
+HOSTED_RUNNER = re.compile(r"^(ubuntu|windows|macos)-", re.I)
+
+
+def review_problem(review_cli: str, finish_runner: str) -> str:
+    """The finish step runs on a GitHub-hosted runner when AGENT_FINISH_RUNNER is empty or a hosted label (ubuntu-latest, ...); only claude runs there."""
+    runner = (finish_runner or "").strip()
+    hosted = not runner or bool(HOSTED_RUNNER.match(runner))
+    if hosted and review_cli != "claude":
+        return (f"AGENT_REVIEW_CLI={review_cli} needs a self-hosted runner for the finish step: set AGENT_FINISH_RUNNER to one, "
+                "or use claude on hosted runners. No card is started until this is fixed.")
+    return ""
 
 
 @dataclass(frozen=True)
@@ -132,6 +159,7 @@ def pool_from_env(env) -> tuple:
     raw = (env.get("AGENT_POOL") or "").strip()
     old = [k for k in LEGACY_KEYS if (env.get(k) or "").strip()]
     if raw:
+        old = [k for k in old if not k.startswith("AGENT_REVIEW_")]  # the review settings are live again
         return parse_pool(raw), (("The old settings " + ", ".join(old) + " are ignored; remove them.") if old else "")
     if not old:
         return parse_pool(DEFAULT_POOL), ""
@@ -861,6 +889,9 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
         active_home = home_running[:untracked]
     active_home_ids = {c["item"] for c in active_home}
     result["moved"] += queue_unblocked(gh, board, config)
+    if config.review_problem():
+        result["message"] = config.review_problem()
+        return result
     if not runner_ok(gh, config):
         result["message"] = "The runner is not set up yet; nothing picked."
         return result

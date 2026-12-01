@@ -102,6 +102,21 @@
         "default": "claude:sonnet:opus"
       },
       {
+        "name": "AGENT_REVIEW_CLI",
+        "description": "Tool for every review and security pass, whatever tool wrote the code: claude, agy or muse. Not claude needs a self-hosted finish runner",
+        "default": "claude"
+      },
+      {
+        "name": "AGENT_REVIEW_MODEL",
+        "description": "Model of the review tool; claude defaults to opus",
+        "default": ""
+      },
+      {
+        "name": "AGENT_FINISH_RUNNER",
+        "description": "Runner label of the finish step; empty or ubuntu-latest means GitHub-hosted, where only claude can review",
+        "default": ""
+      },
+      {
         "name": "AGENT_PARALLEL",
         "description": "Runs at once: 1 or 2. With 2, Set up registers a second runner service and Pick up starts a second card only in another area",
         "default": "1"
