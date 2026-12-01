@@ -12,7 +12,7 @@ Write the body to a file and pass it with `gh pr create --body-file`. The merge 
 `Risk:` and `How to revert:` lines.
 
 ```markdown
-Refs #N
+Part of #N
 
 **What changes for users**
 One to three sentences per app touched.
@@ -31,4 +31,4 @@ After merge the catalog bot regenerates `catalog.json` and moves the app's pinne
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ```
 
-Use `Refs #N`, never `Closes`/`Fixes`: the issue closes when the app works on a server. No session links.
+Use `Part of #N`, never `Refs`, `Closes` or `Fixes`: the merge gate accepts only `Part of #N` or `Closes #N`, and an app issue closes only when the app works on a server. No session links.
