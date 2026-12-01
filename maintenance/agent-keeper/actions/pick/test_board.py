@@ -175,7 +175,7 @@ class PickTests(unittest.TestCase):
         gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
         board.pick_up(gh, Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": "agy:m-1:m-2"}))
         self.assertEqual(gh.calls[0][2]["inputs"], {"repo": "rzvdaniel/automaton-apps", "number": "5",
-                                                    "agent_cli": "agy", "agent_model": "m-1", "review_cli": "agy", "review_model": "m-2"})
+                                                    "agent_cli": "agy", "agent_model": "m-1"})
 
     def test_inputs_the_workflow_does_not_know_fall_back(self):
         class Refuses(Fake):
@@ -238,7 +238,7 @@ class PickTests(unittest.TestCase):
         gh = Limited([card(1)])
         self.assertEqual(board.pick_up(gh, two)["picked"], "rzvdaniel/automaton#1")
         self.assertEqual(gh.calls[0][2]["inputs"]["agent_cli"], "agy")
-        self.assertEqual(gh.calls[0][2]["inputs"]["review_model"], "gemini-4-high")
+        self.assertNotIn("review_model", gh.calls[0][2]["inputs"])  # non-Claude reviews use the repo settings (#584)
         self.assertEqual([a["limitedUntil"] for a in board.limit_states(two, {"claude": until}, time.time())], [until, None])
 
     def test_an_expired_limit_lets_the_next_card_start(self):
@@ -274,7 +274,7 @@ class PickTests(unittest.TestCase):
         gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
         board.pick_up(gh, Config.from_env({**env, "AGENT_POOL": "muse:muse-spark-1.3:muse-wonder-1.0"}))
         self.assertEqual(gh.calls[0][2]["inputs"], {"repo": "rzvdaniel/automaton-apps", "number": "5", "agent_cli": "muse",
-                                                    "agent_model": "muse-spark-1.3", "review_cli": "muse", "review_model": "muse-wonder-1.0"})
+                                                    "agent_model": "muse-spark-1.3"})  # review: repo AGENT_REVIEW_* (Claude), #584
 
     def test_muse_limit_adapter(self):
         now = 1_000_000.0

@@ -45,8 +45,13 @@ class Config:
     api_key: str = ""
 
     def dispatch_inputs(self, agent: "Agent") -> dict:
-        """Implementation on the agent's default model; the review and security pass as a fresh session on its strong model."""
-        return {"agent_cli": agent.cli, "agent_model": agent.model, "review_cli": agent.cli, "review_model": agent.strong}
+        """Implementation on the agent's default model. A Claude agent's review runs on its strong model; any other tool's
+        review is left to the repo's AGENT_REVIEW_CLI/AGENT_REVIEW_MODEL, because the finish step runs on GitHub-hosted
+        runners where only Claude Code is installed (#584)."""
+        inputs = {"agent_cli": agent.cli, "agent_model": agent.model}
+        if agent.cli == "claude":
+            inputs.update(review_cli=agent.cli, review_model=agent.strong)
+        return inputs
 
     def verify_dispatch_inputs(self, agent: "Agent", version: str = "") -> dict:
         """Inputs for verify-release.yml: version plus the tool and the strong model of the chosen agent."""
