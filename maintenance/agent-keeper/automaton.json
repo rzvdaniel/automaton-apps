@@ -145,7 +145,7 @@
       {
         "name": "Verify",
         "action": "verify",
-        "description": "Start release verification on the test server when a new version is installed and cards wait in Verify",
+        "description": "Start release verification on the test server when a new version is installed",
         "cron": "*/10 * * * *",
         "timeZone": "Etc/UTC",
         "input": {}

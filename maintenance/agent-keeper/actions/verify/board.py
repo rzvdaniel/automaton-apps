@@ -1004,7 +1004,7 @@ def verify_running(runs: list) -> dict | None:
 
 
 def verify(gh: GitHub, config: Config, force: bool = False, get_version=None) -> dict:
-    """One pass of release verification: dispatch verify-release.yml when enabled, no agent:go runs, cards wait in Verify, and the installed version is not yet verified."""
+    """One pass of release verification: dispatch verify-release.yml when enabled, no agent:go runs, and the installed version is not yet verified."""
     if not config.verify_enabled and not force:
         return {"started": False, "version": "", "message": "Verification off."}
     if running_issues(gh, config) or active_workflow_runs(gh, config):
@@ -1014,9 +1014,7 @@ def verify(gh: GitHub, config: Config, force: bool = False, get_version=None) ->
         return {"started": False, "version": "", "message": "Release verification is already running."}
     version = (get_version or (lambda: server_version(config.api_base_url, config.api_key)))()
     if not force:
-        board = load_board(gh, config)
-        if not any(c["status"] == REVIEW and c["short"] in config.repos and c["open"] for c in board["cards"]):
-            return {"started": False, "version": "", "message": "No cards waiting in Verify."}
+        # A new test-server version is enough: since #2034 cards no longer wait in Verify (rzvdaniel/automaton#2034).
         if not version:
             return {"started": False, "version": "", "message": "Test server version is unknown."}
         if any(r.get("status") == "completed" and version in (r.get("display_title") or "") for r in runs):
@@ -1130,8 +1128,7 @@ def snapshot(gh: GitHub, config: Config, now: float | None = None) -> dict:
             "url": last_v.get("html_url") or "",
         }
     agent_busy = bool(taken) or any(r["endedAt"] is None for r in runs)
-    has_verify_cards = any(c["status"] == REVIEW and c["short"] in config.repos and c["open"] for c in mine)
-    waiting = "pick" if v_active else ("verify" if (agent_busy and config.verify_enabled and has_verify_cards) else None)
+    waiting = "pick" if v_active else ("verify" if (agent_busy and config.verify_enabled) else None)
     return {
         "records": records[:40],
         "tools": tool_summary(records[:40]),
