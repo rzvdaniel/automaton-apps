@@ -1,4 +1,4 @@
-import json, threading, unittest, urllib.request
+import urllib.error, json, threading, unittest, urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -96,6 +96,17 @@ class Server(unittest.TestCase):
         self.assertEqual(len(self.get("/api/apps")), 3)
         self.get("/api/apps")
         self.assertEqual(self.calls, ["https://api.example.com/api/public/marketplace/apps?take=200"])  # cached
+
+    def test_security_headers_on_every_response(self):
+        for path in ("/", "/front-keeper.js", "/api/apps", "/missing"):
+            try:
+                r = urllib.request.urlopen(self.url + path)
+            except urllib.error.HTTPError as e:
+                r = e
+            h = r.headers
+            self.assertIn("frame-ancestors 'none'", h["Content-Security-Policy"], path)
+            self.assertEqual(h["X-Frame-Options"], "DENY", path)
+            self.assertIn("max-age=31536000", h["Strict-Transport-Security"], path)
 
     def test_page_and_health(self):
         self.assertIn(b"front-keeper.js", urllib.request.urlopen(self.url + "/").read())
