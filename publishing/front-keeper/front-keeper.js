@@ -56,6 +56,7 @@
 
   function list() {
     publish.hidden = false;
+    document.body.classList.remove('fk-paper');
     var ranked = pillCounts();
     var pills = ranked.slice(0, MAX_PILLS);
     var rest = ranked.slice(MAX_PILLS);
@@ -81,7 +82,7 @@
       '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>' +
       '<span class="a-sr">Search</span>' +
       '<input type="search" id="q" placeholder="Search apps or creators" aria-label="Search apps" autocomplete="off" value="' + esc(query) + '"></label>' +
-      '<div class="fk-pills" role="group" aria-label="Category">' + buttons + more + '</div></div>' +
+      '<div class="fk-cats"><div class="fk-pills" role="group" aria-label="Category">' + buttons + '</div>' + more + '</div></div>' +
       '<h2 class="fk-count" id="count" aria-live="polite"></h2><div id="cards"></div>';
     main.querySelectorAll('[data-cat]').forEach(function (b) {
       b.addEventListener('click', function () { category = b.getAttribute('data-cat'); list(); });
@@ -181,9 +182,10 @@
     apps.forEach(function (x) { if (x.id === id) a = x; });
     if (!a) { location.hash = ''; return; }
     publish.hidden = true;
+    document.body.classList.add('fk-paper');
     var seen = {}, gallery = [];
-    [{ url: a.icon, caption: a.name + ' cover' }]
-      .concat(a.screenshots.map(function (s) { return { url: s.url, caption: s.caption || a.name + ' screenshot' }; }))
+    a.screenshots
+      .map(function (s) { return { url: s.url, caption: s.caption || a.name + ' screenshot' }; })
       .forEach(function (img, i) {
         if (img.url && !seen[img.url]) { seen[img.url] = true; gallery.push({ url: img.url, caption: img.caption, n: gallery.length }); }
       });
@@ -196,6 +198,7 @@
     var about = paragraphs(a.description);
     main.innerHTML =
       '<div class="fk-detail"><p><a class="fk-back" href="#">\u2190 ' + esc(config.title) + '</a></p>' +
+      '<span class="fk-eyebrow">Public apps \u00b7 this server</span>' +
       '<div class="fk-head">' + iconFor(a) +
       '<div class="fk-head__main">' +
       (a.category ? '<span class="fk-eyebrow">' + esc(a.category) + '</span>' : '') +
