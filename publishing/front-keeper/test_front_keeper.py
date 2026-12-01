@@ -6,8 +6,12 @@ import main, store
 
 ROWS = [
     {"id": "b", "name": "Beta", "summary": "Second app", "category": "Tools", "publicUrl": "https://beta.example.com", "canLaunch": True,
-     "thumbnailUrl": "/assets/b.png", "screenshots": [{"id": "1", "imageUrl": "/s/2.png", "sortOrder": 2}, {"id": "2", "imageUrl": "/s/1.png", "sortOrder": 1}]},
-    {"id": "a", "name": "Alpha", "summary": "First app", "category": "Games", "publicUrl": "javascript:alert(1)", "canLaunch": True, "screenshots": []},
+     "thumbnailUrl": "/assets/b.png", "creatorDisplayName": "Bob", "creatorPublicUsername": "bob",
+     "tags": "wallpaper, desktop", "publishedAt": "2026-11-14T00:00:00Z", "updatedAt": "2026-11-26T00:00:00Z",
+     "readme": "SHOULD NOT APPEAR", "docs": {"url": "https://example.com/docs"},
+     "screenshots": [{"id": "1", "imageUrl": "/s/2.png", "sortOrder": 2}, {"id": "2", "imageUrl": "/s/1.png", "sortOrder": 1}]},
+    {"id": "a", "name": "Alpha", "summary": "First app", "category": "Games", "publicUrl": "javascript:alert(1)", "canLaunch": True, "screenshots": [],
+     "creatorPublicUsername": "alice", "tags": ""},
     {"id": "c", "name": "Gamma <b>", "summary": "", "category": "tools", "canLaunch": False, "screenshots": []},
     {"name": "no id"},
 ]
@@ -24,6 +28,28 @@ class Listing(unittest.TestCase):
         self.assertEqual(cards[0]["openUrl"], "")  # javascript: refused
         self.assertEqual(cards[2]["openUrl"], "")  # cannot launch
 
+    def test_creator_tags_and_dates(self):
+        cards = store.build_listing("https://api.example.com", ROWS, [])
+        beta = [c for c in cards if c["id"] == "b"][0]
+        self.assertEqual(beta["creator"], "Bob")
+        self.assertEqual(beta["tags"], ["wallpaper", "desktop"])
+        self.assertEqual(beta["publishedAt"], "2026-11-14T00:00:00Z")
+        self.assertEqual(beta["updatedAt"], "2026-11-26T00:00:00Z")
+        alpha = [c for c in cards if c["id"] == "a"][0]
+        self.assertEqual(alpha["creator"], "alice")  # username when no display name
+        self.assertEqual(alpha["tags"], [])
+        gamma = [c for c in cards if c["id"] == "c"][0]
+        self.assertEqual(gamma["creator"], "")
+
+    def test_readme_and_docs_never_reach_cards(self):
+        cards = store.build_listing("https://api.example.com", ROWS, [])
+        beta = [c for c in cards if c["id"] == "b"][0]
+        self.assertNotIn("readme", beta)
+        self.assertNotIn("docs", beta)
+        self.assertNotIn("documentation", beta)
+        self.assertEqual(set(beta), {"id", "name", "summary", "description", "category", "creator", "tags",
+                                     "icon", "openUrl", "screenshots", "publishedAt", "updatedAt"})
+
     def test_category_filter(self):
         cards = store.build_listing("https://a", ROWS, ["Tools"])
         self.assertEqual([c["id"] for c in cards], ["b", "c"])
@@ -36,6 +62,14 @@ class Listing(unittest.TestCase):
         self.assertEqual(store.clean_accent("#abc"), "#abc")
         self.assertEqual(store.safe_url("data:text/html,x"), "")
         self.assertEqual(store.safe_url("//evil.com"), "")
+
+    def test_accent_text_contrast(self):
+        self.assertEqual(store.accent_text("#f26a1b"), "#17181c")  # ink on signal orange
+        self.assertEqual(store.accent_text("#0f766e"), "#ffffff")  # white on the default teal
+        self.assertEqual(store.accent_text("#ff0000"), "#17181c")
+        self.assertEqual(store.accent_text("#ffffff"), "#17181c")
+        self.assertEqual(store.accent_text("#000000"), "#ffffff")
+        self.assertEqual(store.accent_text("red; x"), "#ffffff")  # invalid input stays readable
 
 
 class Server(unittest.TestCase):
@@ -57,7 +91,8 @@ class Server(unittest.TestCase):
         return json.load(urllib.request.urlopen(self.url + path))
 
     def test_config_and_apps(self):
-        self.assertEqual(self.get("/api/config"), {"title": "Acme apps", "intro": "", "logo": "https://x/logo.png", "accent": "#ff0000"})
+        self.assertEqual(self.get("/api/config"), {"title": "Acme apps", "intro": "", "logo": "https://x/logo.png",
+                                                   "accent": "#ff0000", "accentText": "#17181c"})
         self.assertEqual(len(self.get("/api/apps")), 3)
         self.get("/api/apps")
         self.assertEqual(self.calls, ["https://api.example.com/api/public/marketplace/apps?take=200"])  # cached
@@ -81,8 +116,27 @@ class Server(unittest.TestCase):
 
     def test_page_script_has_search_filter_detail(self):
         js = (main.HERE / "front-keeper.js").read_text()
-        for needle in ("type=\"search\"", "data-cat", "#/app/", "a.openUrl", "escapeHtml"):
+        for needle in ("type=\"search\"", "Search apps or creators", "data-cat", "aria-haspopup", "#/app/",
+                       "a.openUrl", "escapeHtml", "Show more", "?show=", "Open to use", "Made by",
+                       "a.summary", "a.description"):
             self.assertIn(needle, js)
+
+    def test_app_page_renders_no_readme_or_docs(self):
+        sources = {name: (main.HERE / name).read_text()
+                   for name in ("main.py", "store.py", "front-keeper.js", "front-keeper.css", "index.html")}
+        for name, text in sources.items():
+            self.assertNotIn("readme", text.lower(), name)
+        for name in ("main.py", "store.py", "front-keeper.js", "front-keeper.css"):
+            self.assertNotIn("docs", sources[name].lower(), name)
+        # The page's only docs mention is the "How publishing works" link on the list.
+        self.assertIn("Want your app here?", sources["index.html"])
+        self.assertIn("automaton.monster/docs/", sources["index.html"])
+
+    def test_cards_keep_equal_height_with_long_summary(self):
+        css = (main.HERE / "front-keeper.css").read_text()
+        for needle in ("-webkit-line-clamp: 2", "line-clamp: 2", "margin: auto 0 0",
+                       "align-items: stretch", "height: 100%", "--fk-h", "aspect-ratio"):
+            self.assertIn(needle, css)
 
 
 if __name__ == "__main__":
