@@ -83,6 +83,14 @@ class App:
                 return cards
 
 
+SECURITY_HEADERS = (
+    ("Content-Security-Policy", "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; "
+     "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"),
+    ("X-Frame-Options", "DENY"),
+    ("Strict-Transport-Security", "max-age=31536000; includeSubDomains"),
+)
+
+
 def make_handler(app: App, page: bytes):
     class Handler(BaseHTTPRequestHandler):
         server_version = "shelf-keeper"
@@ -94,6 +102,8 @@ def make_handler(app: App, page: bytes):
             self.send_header("Cache-Control", cache)
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("X-Content-Type-Options", "nosniff")
+            for name, value in SECURITY_HEADERS:
+                self.send_header(name, value)
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(body)

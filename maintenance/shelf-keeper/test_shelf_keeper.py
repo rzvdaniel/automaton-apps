@@ -1,4 +1,4 @@
-import json, threading, unittest, urllib.request
+import urllib.error, json, threading, unittest, urllib.request
 from http.server import ThreadingHTTPServer
 
 import main, store
@@ -68,6 +68,17 @@ class Server(unittest.TestCase):
 
     def tearDown(self):
         self.srv.shutdown()
+
+    def test_security_headers_on_every_response(self):
+        for path in ("/", "/shelf-keeper.js", "/api/apps", "/missing"):
+            try:
+                r = urllib.request.urlopen(self.url + path)
+            except urllib.error.HTTPError as e:
+                r = e
+            h = r.headers
+            self.assertIn("frame-ancestors 'none'", h["Content-Security-Policy"], path)
+            self.assertEqual(h["X-Frame-Options"], "DENY", path)
+            self.assertIn("max-age=31536000", h["Strict-Transport-Security"], path)
 
     def get(self, path):
         return json.load(urllib.request.urlopen(self.url + path))
