@@ -132,7 +132,7 @@
       "summary": "An optional page of the apps people can install from the catalogs you choose, public or sign-in only.",
       "category": "Maintenance",
       "folder": "maintenance/shelf-keeper",
-      "commit": "25fdfd241c7385fced900f4f73dda481bd2afd0c",
+      "commit": "2584bc3538638b4830d1ef0a1f2303b444216111",
       "minServerVersion": "0.2.180",
       "permissions": [],
       "publisher": {
