@@ -348,13 +348,12 @@ class PickTests(unittest.TestCase):
         gh.runners = {"runners": [{"labels": [{"name": "agent"}]}]}
         self.assertEqual(board.pick_up(gh, cfg(runner_repo="rzvdaniel/automaton"))["picked"], "rzvdaniel/automaton#1")
 
-    def test_running_card_with_a_pull_request_moves_to_in_review_in_any_repo(self):
+    def test_running_card_with_a_pull_request_is_left_where_it_is(self):
         pr = {"number": 469, "url": "p", "state": "OPEN"}
         gh = Fake([card(467, status="Running", repo="rzvdaniel/automaton-apps", prs=[pr]), card(7, status="Running", repo="rzvdaniel/automaton-monster")])
         out = board.pick_up(gh, cfg())
-        self.assertIn(("move", "I467", "o-Verify"), gh.calls)
-        self.assertNotIn(("move", "I7", "o-Verify"), gh.calls)
-        self.assertEqual(out["moved"], ["rzvdaniel/automaton-apps#467 to Verify"])
+        self.assertFalse([c for c in gh.calls if c[0] == "move"])
+        self.assertEqual(out["moved"], [])
 
     def test_running_card_ignores_a_pull_request_older_than_its_run(self):
         go = [{"createdAt": "2026-11-27T20:43:00Z", "label": {"name": "agent:go"}}]
@@ -363,13 +362,13 @@ class PickTests(unittest.TestCase):
         board.pick_up(gh, cfg())
         self.assertFalse([c for c in gh.calls if c[0] == "move"])
 
-    def test_running_card_moves_for_a_pull_request_opened_after_its_start(self):
+    def test_running_card_is_not_moved_for_a_pull_request_opened_after_its_start(self):
         go = [{"createdAt": "2026-11-27T20:43:00Z", "label": {"name": "agent:go"}}]
         old = {"number": 1830, "state": "MERGED", "createdAt": "2026-11-20T10:00:00Z"}
         new = {"number": 1900, "state": "OPEN", "createdAt": "2026-11-27T21:10:00Z"}
         gh = Fake([dict(card(1829, status="Running", prs=[old, new]), events=go)])
         board.pick_up(gh, cfg())
-        self.assertIn(("move", "I1829", "o-Verify"), gh.calls)
+        self.assertFalse([c for c in gh.calls if c[0] == "move"])
 
     def test_second_run_only_in_another_area(self):
         running = card(9, status="Running", labels=["area:studio"])
@@ -385,13 +384,12 @@ class MergedPrTests(unittest.TestCase):
     def comment(self, body, at, login="rzvdaniel"):
         return {"author": {"login": login}, "body": body, "createdAt": at}
 
-    def test_merged_pr_skips_moves_to_done_and_comments(self):
+    def test_merged_pr_skips_the_card_without_moving_or_commenting(self):
         gh = Fake([card(1, prs=[self.PR]), card(2)])
         out = board.pick_up(gh, cfg())
         self.assertEqual(out["picked"], "rzvdaniel/automaton#2")
-        self.assertIn(("move", "I1", "o-Done"), gh.calls)
-        self.assertIn(("POST", "/repos/rzvdaniel/automaton/issues/1/comments",
-                       {"body": "skipped: PR #7 already merged; close the issue or open a follow-up"}), gh.calls)
+        self.assertNotIn(("move", "I1", "o-Done"), gh.calls)
+        self.assertFalse([c for c in gh.calls if c[:2] == ("POST", "/repos/rzvdaniel/automaton/issues/1/comments")])
         self.assertFalse([c for c in gh.calls if c[:2] == ("POST", "/repos/rzvdaniel/automaton/issues/1/labels")])
 
     def test_merged_pr_that_only_mentions_the_card_does_not_skip_it(self):
@@ -406,7 +404,7 @@ class MergedPrTests(unittest.TestCase):
         c["mentions"] = [dict(self.PR, headRefName="agent/1-fix-it")]
         gh = Fake([c, card(2)])
         self.assertEqual(board.pick_up(gh, cfg())["picked"], "rzvdaniel/automaton#2")
-        self.assertIn(("move", "I1", "o-Done"), gh.calls)
+        self.assertNotIn(("move", "I1", "o-Done"), gh.calls)
 
     def test_newer_next_round_comment_is_picked(self):
         gh = Fake([card(1, prs=[self.PR], comments=[self.comment("Next round: fix the rest", "2026-11-29T12:00:00Z")])])
@@ -687,11 +685,11 @@ class NeedsChangesTests(unittest.TestCase):
         self.assertEqual(second["moved"], [])
         dispatches = [c for c in gh.calls if c[0] == "POST" and "dispatches" in c[1]]
         self.assertEqual(len(dispatches), 1)
-        # Once the workflow finishes and the review is cleared, the card moves back to Verify.
+        # Once the workflow finishes and the review is cleared, the card is not moved back (the run does that).
         gh.runs = [{"status": "completed"}]
         pr["reviews"]["nodes"].append(self._rev("APPROVED", "LGTM", "2026-11-28T10:30:00Z", assoc="OWNER"))
         third = board.pick_up(gh, cfg())
-        self.assertIn("rzvdaniel/automaton#1876 to Verify", third["moved"])
+        self.assertNotIn("rzvdaniel/automaton#1876 to Verify", third["moved"])
         self.assertEqual(third["picked"], "rzvdaniel/automaton#1")
 
     def test_moves_to_inbox_after_two_fix_rounds(self):
@@ -709,39 +707,22 @@ class NeedsChangesTests(unittest.TestCase):
         self.assertTrue(any(c[0] == "POST" and "/comments" in c[1] and "2 fix rounds" in c[2]["body"] for c in gh.calls))
 
 
-class VerifySyncTests(unittest.TestCase):
-    def test_merged_pr_moves_verify_to_done(self):
-        c1 = card(10, status="Verify", prs=[{"number": 100, "state": "MERGED"}])
-        c2 = card(11, status="Verify", prs=[{"number": 101, "state": "MERGED"}])
-        c2["open"] = False
-        gh = Fake([c1, c2], runners={"runners": []})
-        out = board.pick_up(gh, cfg())
-        self.assertIn(("move", "I10", "o-Done"), gh.calls)
-        self.assertIn(("move", "I11", "o-Done"), gh.calls)
-        self.assertIn("rzvdaniel/automaton#10 to Done", out["moved"])
-        self.assertIn("rzvdaniel/automaton#11 to Done", out["moved"])
+class OnlyReadyToRunningTests(unittest.TestCase):
+    """Agent Keeper moves a card only from Ready to Running (#2034): a PR's merge or close is the run's business."""
 
-    def test_closed_unmerged_pr_moves_verify_to_ready(self):
-        c1 = card(20, status="Verify", prs=[{"number": 200, "state": "CLOSED"}])
-        gh = Fake([c1], runners={"runners": []})
+    def test_pick_up_moves_only_ready_to_running(self):
+        cards = [
+            card(10, status="Verify", prs=[{"number": 100, "state": "MERGED"}]),
+            card(20, status="Verify", prs=[{"number": 200, "state": "CLOSED"}]),
+            card(30, status="Running", prs=[{"number": 300, "state": "OPEN"}]),
+            card(40, status="Done"),
+            card(1),
+        ]
+        gh = Fake(cards)
         out = board.pick_up(gh, cfg())
-        self.assertIn(("move", "I20", "o-Ready for agents"), gh.calls)
-        self.assertIn("rzvdaniel/automaton#20 to Ready for agents", out["moved"])
-
-    def test_open_pr_stays_in_verify(self):
-        c1 = card(30, status="Verify", prs=[{"number": 300, "state": "CLOSED"}, {"number": 301, "state": "OPEN"}])
-        gh = Fake([c1], runners={"runners": []})
-        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["picked"], "rzvdaniel/automaton#1")
+        self.assertEqual([c for c in gh.calls if c[0] == "move"], [("move", "I1", "o-Running")])
         self.assertEqual(out["moved"], [])
-        self.assertFalse([c for c in gh.calls if c[0] == "move"])
-
-    def test_closed_issue_with_closed_unmerged_pr_stays_in_verify(self):
-        c1 = card(40, status="Verify", prs=[{"number": 400, "state": "CLOSED"}])
-        c1["open"] = False
-        gh = Fake([c1], runners={"runners": []})
-        out = board.pick_up(gh, cfg())
-        self.assertEqual(out["moved"], [])
-        self.assertFalse([c for c in gh.calls if c[0] == "move"])
 
     def test_snapshot_includes_verify_cards(self):
         c1 = card(50, status="Verify", prs=[{"number": 500, "url": "https://github.com/rzvdaniel/automaton/pull/500", "state": "OPEN"}])
