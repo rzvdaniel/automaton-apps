@@ -780,7 +780,7 @@ def running_issues(gh: GitHub, config: Config) -> list:
 
 def start(gh: GitHub, config: Config, board: dict, card: dict, agent: Agent, branch: str = "") -> None:
     """Starts a run for a card of any repository by dispatching agent-issue.yml in the home repository, then moves it to Running.
-    No label marks it: a queued or running agent-issue.yml run is what keeps the slot taken."""
+    No label marks it: the card in Running is what keeps the slot taken (#2045)."""
     path = f"/repos/{config.full(HOME_REPO)}/actions/workflows/agent-issue.yml/dispatches"
     base = {"repo": card["repo"], "number": str(card["number"])}
     extra = config.dispatch_inputs(agent)
@@ -817,10 +817,12 @@ def retry(gh: GitHub, config: Config, repo: str, number: int) -> str:
     card["labels"].remove("agent:failed")
     if not shaped(card):
         raise BoardError("The card has no Done when, so it cannot start.")
-    if len(running_issues(gh, config)) >= config.parallel or len([c for c in running_cards(board, config) if c is not card]) >= config.parallel:
+    holders = [c for c in running_cards(board, config) if c is not card]
+    if len(running_issues(gh, config)) >= config.parallel or len(holders) >= config.parallel:
         if card["status"] != READY:
             move(gh, board, card, READY)
-        return "Another run is going; the card is back in Ready for agents and starts when it ends."
+        names = ", ".join(f"{c['short']}#{c['number']}" for c in holders) or "Another run"
+        return f"{names} is in Running; the card is back in Ready for agents and starts when Running is free."
     import time
     busy = busy_tools(config, board, running_issues(gh, config))
     agent, until = choose_agent(config, read_limits(gh, config), time.time(), busy)
@@ -912,8 +914,9 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
     if len(taken) >= config.parallel:
         result["message"] = "An agent:go issue is open; nothing to pick."
         return result
-    if len(running_cards(board, config)) >= config.parallel:
-        result["message"] = "A card is in Running; nothing to pick until it leaves."
+    holders = running_cards(board, config)
+    if len(holders) >= config.parallel:
+        result["message"] = ", ".join(f"{c['short']}#{c['number']}" for c in holders) + " is in Running; nothing to pick until it leaves."
         return result
     import time
     now = time.time()
