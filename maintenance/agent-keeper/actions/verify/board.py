@@ -824,29 +824,6 @@ def stop_run(gh: GitHub, config: Config, repo: str, number: int, run_id: int) ->
     return "Run stopped; the card is back in Ready for agents."
 
 
-def sync_verify(gh: GitHub, board: dict, config: Config) -> list:
-    """Cards in Verify whose linked PR merged move to Done; open cards whose linked PRs all closed unmerged move back to Ready for agents."""
-    moved = []
-    for card in board["cards"]:
-        if card["status"] != REVIEW or card["short"] not in config.repos:
-            continue
-        prs = run_prs(card)
-        if not prs:
-            continue
-        if any(p.get("state") == "MERGED" for p in prs):
-            target = DONE
-        elif card["open"] and all(p.get("state") == "CLOSED" for p in prs):
-            target = READY
-        else:
-            continue
-        try:
-            move(gh, board, card, target)
-            moved.append(f"{card['repo']}#{card['number']} to {target}")
-        except BoardError:
-            continue
-    return moved
-
-
 TRUSTED_LOGINS = {"rzvdaniel", "rzvdaniel-bot"}
 NEXT_ROUND = re.compile(r"next round", re.I)
 
@@ -869,7 +846,7 @@ def merged_pr_blocking(card: dict) -> dict | None:
 
 
 def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") -> dict:
-    """One pass (ignore_run: id of the agent-issue.yml run that is ending and started this pass; it does not count as busy): card whose run opened a pull request -> Verify; Verify with merged PR -> Done or closed unmerged -> Ready; shape check -> Inbox; then start the top Ready card if a slot is free."""
+    """One pass (ignore_run: id of the agent-issue.yml run that is ending and started this pass; it does not count as busy): shape check -> Inbox; then start the top Ready card and move it to Running. Agent Keeper moves no other card along the flow: the run moves its card by its own PR (#2034) if a slot is free."""
     result = {"picked": "", "message": "", "moved": []}
     runner_ok = runner_ok or runner_registered
     board = load_board(gh, config)
@@ -883,16 +860,6 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
         untracked = max(0, len(active_workflow_runs(gh, config, ignore_run)) - len(taken))
         active_home = home_running[:untracked]
     active_home_ids = {c["item"] for c in active_home}
-    for card in board["cards"]:
-        if card["item"] in active_home_ids:
-            continue
-        if card["status"] == RUNNING and card["short"] in config.repos and card["open"] and run_prs(card):
-            try:
-                move(gh, board, card, REVIEW)
-                result["moved"].append(f"{card['repo']}#{card['number']} to {REVIEW}")
-            except BoardError as error:
-                result["message"] = str(error)
-    result["moved"] += sync_verify(gh, board, config)
     result["moved"] += queue_unblocked(gh, board, config)
     if not runner_ok(gh, config):
         result["message"] = "The runner is not set up yet; nothing picked."
@@ -958,18 +925,8 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
             continue
         if "agent:failed" in card["labels"]:
             continue
-        done_pr = merged_pr_blocking(card)
-        if done_pr:
-            # Move first and comment only once, like the shape check: a card that cannot be moved is left alone.
-            try:
-                move(gh, board, card, DONE)
-            except BoardError:
-                continue
-            gh.request("POST", f"/repos/{card['repo']}/issues/{card['number']}/comments",
-                       {"body": f"skipped: PR #{done_pr['number']} already merged; close the issue or open a follow-up"})
-            result["moved"].append(f"{card['repo']}#{card['number']} to {DONE}")
-            print(f"agent-keeper: skipped {card['repo']}#{card['number']}: PR #{done_pr['number']} already merged", flush=True)
-            continue
+        if merged_pr_blocking(card):
+            continue  # its own PR already merged: the card is not started again, and Agent Keeper does not move it (#2034)
         if taken and (not area(card) or area(card) in running_areas):
             continue  # a second run starts only in another area than the one running
         start(gh, config, board, card, agent)
