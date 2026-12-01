@@ -81,6 +81,12 @@ class SettingsTests(unittest.TestCase):
             with self.assertRaises(keeper.ConfigError, msg=key):
                 settings(**{key: value})
 
+    def test_review_settings_are_gone(self):
+        with open(os.path.join(os.path.dirname(__file__), "automaton.json"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertNotIn("AGENT_REVIEW_CLI", text)
+        self.assertNotIn("AGENT_REVIEW_MODEL", text)
+
     def test_agent_pool_validation_and_migration(self):
         self.assertEqual([a.cli for a in settings(AGENT_POOL="claude:sonnet:opus agy:gemini-4:gemini-4-high").pool], ["claude", "agy"])
         self.assertEqual(settings().pool[0].strong, "opus")

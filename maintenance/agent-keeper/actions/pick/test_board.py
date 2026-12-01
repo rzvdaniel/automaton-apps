@@ -173,7 +173,7 @@ class PickTests(unittest.TestCase):
 
     def test_agent_pool_goes_as_dispatch_inputs(self):
         gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
-        board.pick_up(gh, Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": "agy:m-1:m-2"}))
+        board.pick_up(gh, Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": "agy:m-1/claude:opus"}))
         self.assertEqual(gh.calls[0][2]["inputs"], {"repo": "rzvdaniel/automaton-apps", "number": "5",
                                                     "agent_cli": "agy", "agent_model": "m-1", "review_cli": "claude", "review_model": "opus"})
 
@@ -205,12 +205,12 @@ class PickTests(unittest.TestCase):
 
     def test_old_settings_migrate_to_a_pool(self):
         c = Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_CLI": "claude", "AGENT_MODEL": "haiku", "AGENT_REVIEW_MODEL": "claude-opus-4", "AGENT_VERIFY_CLI": "agy"})
-        self.assertEqual(c.pool, [board.Agent("claude", "haiku", "claude-opus-4")])
+        self.assertEqual(c.pool, [board.Agent("claude", "haiku", "claude", "claude-opus-4")])
         self.assertIn("Migrated from AGENT_CLI, AGENT_MODEL, AGENT_REVIEW_MODEL, AGENT_VERIFY_CLI", c.pool_notice)
         c = Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": "claude:sonnet:opus", "AGENT_CLI": "agy"})
-        self.assertEqual(c.pool, [board.Agent("claude", "sonnet", "opus")])
+        self.assertEqual(c.pool, [board.Agent("claude", "sonnet", "claude", "opus")])
         self.assertIn("ignored", c.pool_notice)
-        self.assertEqual(Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_CLI": "agy", "AGENT_MODEL": "gemini-4"}).pool, [board.Agent("agy", "gemini-4", "gemini-4")])
+        self.assertEqual(Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_CLI": "agy", "AGENT_MODEL": "gemini-4"}).pool, [board.Agent("agy", "gemini-4", "agy", "gemini-4")])
 
     def test_claude_limit_adapter(self):
         now = board._ts("2026-11-30T11:20:00Z")
@@ -234,7 +234,7 @@ class PickTests(unittest.TestCase):
         self.assertEqual(out["picked"], "")
         self.assertIn("Claude Code: limited until", out["message"])
         self.assertFalse([c for c in gh.calls if "dispatches" in c[1]])
-        two = Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": "claude:sonnet:opus agy:gemini-4:gemini-4-high"})
+        two = Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": "claude:sonnet:opus agy:gemini-4/claude:opus"})
         gh = Limited([card(1)])
         self.assertEqual(board.pick_up(gh, two)["picked"], "rzvdaniel/automaton#1")
         self.assertEqual(gh.calls[0][2]["inputs"]["agent_cli"], "agy")
@@ -265,19 +265,19 @@ class PickTests(unittest.TestCase):
     def test_muse_in_the_pool(self):
         env = {"AGENT_GH_TOKEN": "t"}
         c = Config.from_env({**env, "AGENT_POOL": "claude:sonnet:opus muse:muse-spark-1.3:muse-spark-1.3"})
-        self.assertEqual(c.pool[1], board.Agent("muse", "muse-spark-1.3", "muse-spark-1.3"))
+        self.assertEqual(c.pool[1], board.Agent("muse", "muse-spark-1.3", "muse", "muse-spark-1.3"))
         owner = Config.from_env({**env, "AGENT_POOL": "claude:sonnet:opus muse:muse-spark-1.3-contributor:muse-wonder-1.0"})
-        self.assertEqual(owner.pool[1], board.Agent("muse", "muse-spark-1.3-contributor", "muse-wonder-1.0"))
+        self.assertEqual(owner.pool[1], board.Agent("muse", "muse-spark-1.3-contributor", "muse", "muse-wonder-1.0"))
         for bad in ("muse:sonnet:opus", "muse:gemini-4:muse-spark-1.3", "muse:muse-spark-1.3:x", "muse:muse-a:muse-b muse:muse-a:muse-b"):
             with self.assertRaises(board.BoardError, msg=bad):
                 Config.from_env({**env, "AGENT_POOL": bad})
         gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
-        board.pick_up(gh, Config.from_env({**env, "AGENT_POOL": "muse:muse-spark-1.3:muse-wonder-1.0"}))
+        board.pick_up(gh, Config.from_env({**env, "AGENT_POOL": "muse:muse-spark-1.3/claude:opus"}))
         self.assertEqual(gh.calls[0][2]["inputs"], {"repo": "rzvdaniel/automaton-apps", "number": "5", "agent_cli": "muse",
                                                     "agent_model": "muse-spark-1.3", "review_cli": "claude", "review_model": "opus"})
 
     def test_review_tool_not_claude_needs_a_self_hosted_finish_runner(self):
-        env = {"AGENT_GH_TOKEN": "t", "AGENT_REVIEW_CLI": "muse", "AGENT_REVIEW_MODEL": "muse-wonder-1.0"}
+        env = {"AGENT_GH_TOKEN": "t", "AGENT_POOL": "claude:sonnet/muse:muse-wonder-1.0"}
         gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
         out = board.pick_up(gh, Config.from_env(env))
         self.assertEqual(out["picked"], "")
@@ -288,8 +288,18 @@ class PickTests(unittest.TestCase):
         gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
         board.pick_up(gh, Config.from_env({**env, "AGENT_FINISH_RUNNER": "runner-02"}))
         self.assertEqual(gh.calls[0][2]["inputs"]["review_cli"], "muse")
-        with self.assertRaises(board.BoardError):
-            Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_REVIEW_CLI": "bogus"})
+
+    def test_pool_entry_names_implementer_and_reviewer(self):
+        env = {"AGENT_GH_TOKEN": "t"}
+        c = Config.from_env({**env, "AGENT_POOL": "muse:muse-spark-1.3-contributor/claude:opus claude:sonnet/claude:opus"})
+        self.assertEqual(c.pool, [board.Agent("muse", "muse-spark-1.3-contributor", "claude", "opus"), board.Agent("claude", "sonnet", "claude", "opus")])
+        self.assertEqual(c.dispatch_inputs(c.pool[0]), {"agent_cli": "muse", "agent_model": "muse-spark-1.3-contributor", "review_cli": "claude", "review_model": "opus"})
+        self.assertEqual(c.verify_dispatch_inputs(c.pool[0], "1.2"), {"version": "1.2", "agent_cli": "claude", "agent_model": "opus"})
+        self.assertEqual(board.parse_pool("claude:sonnet:opus"), board.parse_pool("claude:sonnet/claude:opus"))
+        self.assertEqual(Config.from_env(env).pool, board.parse_pool("claude:sonnet/claude:opus"))
+        for bad in ("claude:sonnet/opus", "claude:sonnet/claude:opus/x", "claude:sonnet/bogus:opus", "claude:sonnet/claude:muse-a", "claude:sonnet/muse:opus", "claude:/claude:opus"):
+            with self.assertRaises(board.BoardError, msg=bad):
+                board.parse_pool(bad)
 
     def test_muse_limit_adapter(self):
         now = 1_000_000.0
@@ -305,7 +315,7 @@ class PickTests(unittest.TestCase):
         import time
         note = {"body": "Agent run hit the 90m time cap (tool muse, model muse-spark-1.3, 3 min, fallback: no) and was stopped.\n\n    Window: 100% used, resets in 1h 20m",
                 "url": "c", "createdAt": "2026-11-30T11:20:00Z", "author": {"login": "rzvdaniel-bot"}}
-        c = Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": "claude:sonnet:opus muse:muse-spark-1.3:muse-spark-1.3"})
+        c = Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": "claude:sonnet:opus muse:muse-spark-1.3/claude:opus"})
         gh = Fake([card(1, labels=["agent:failed"], comments=[note]), card(2)])
         before = time.time()
         out = board.pick_up(gh, c)
@@ -894,7 +904,7 @@ class VerifyTests(unittest.TestCase):
 
 
 class ParallelAgentTests(unittest.TestCase):
-    POOL = "claude:sonnet:opus muse:muse-spark-1.3:muse-wonder-1.0"
+    POOL = "claude:sonnet:opus muse:muse-spark-1.3/claude:opus"
 
     def config(self):
         return Config.from_env({"AGENT_GH_TOKEN": "t", "AGENT_POOL": self.POOL, "AGENT_PARALLEL": "2"})

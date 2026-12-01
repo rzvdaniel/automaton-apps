@@ -98,18 +98,8 @@
       },
       {
         "name": "AGENT_POOL",
-        "description": "Coding agents in order of preference, each tool:model:strong-model (claude, agy or muse; a Muse model starts with muse-), space separated. One is enough",
-        "default": "claude:sonnet:opus"
-      },
-      {
-        "name": "AGENT_REVIEW_CLI",
-        "description": "Tool for every review and security pass, whatever tool wrote the code: claude, agy or muse. Not claude needs a self-hosted finish runner",
-        "default": "claude"
-      },
-      {
-        "name": "AGENT_REVIEW_MODEL",
-        "description": "Model of the review tool; claude defaults to opus",
-        "default": ""
+        "description": "Coding agents in order of preference, each tool:model/reviewtool:reviewmodel, space separated (claude, agy or muse; a Muse model starts with muse-). The first names who implements, the second who reviews and verifies releases. One is enough",
+        "default": "claude:sonnet/claude:opus"
       },
       {
         "name": "AGENT_FINISH_RUNNER",

@@ -43,21 +43,23 @@ class Config:
     verify_enabled: bool = True
     api_base_url: str = ""
     api_key: str = ""
-    review_cli: str = "claude"
-    review_model: str = "opus"
     finish_runner: str = ""
 
     def review_problem(self) -> str:
-        """Why the review settings cannot work, or "". The finish step runs on GitHub-hosted runners unless AGENT_FINISH_RUNNER names a self-hosted one, and only Claude Code is installed there."""
-        return review_problem(self.review_cli, self.finish_runner)
+        """Why the pool's reviewers cannot work, or "". The finish step runs on GitHub-hosted runners unless AGENT_FINISH_RUNNER names a self-hosted one, and only Claude Code is installed there."""
+        for agent in self.pool:
+            problem = review_problem(agent.review_cli, self.finish_runner)
+            if problem:
+                return problem
+        return ""
 
     def dispatch_inputs(self, agent: "Agent") -> dict:
-        """Implementation on the agent's default model; the review and security pass run on the review settings (AGENT_REVIEW_CLI/AGENT_REVIEW_MODEL), whatever tool wrote the code."""
-        return {"agent_cli": agent.cli, "agent_model": agent.model, "review_cli": self.review_cli, "review_model": self.review_model}
+        """Implementation on the agent's default model; the review and security pass run on the entry's reviewer, whatever tool wrote the code."""
+        return {"agent_cli": agent.cli, "agent_model": agent.model, "review_cli": agent.review_cli, "review_model": agent.review_model}
 
     def verify_dispatch_inputs(self, agent: "Agent", version: str = "") -> dict:
-        """Inputs for verify-release.yml: version plus the tool and the strong model of the chosen agent."""
-        pairs = {"version": version, "agent_cli": agent.cli, "agent_model": agent.strong}
+        """Inputs for verify-release.yml: version plus the review tool and model of the chosen entry."""
+        pairs = {"version": version, "agent_cli": agent.review_cli, "agent_model": agent.review_model}
         return {k: v for k, v in pairs.items() if v}
 
     @classmethod
@@ -83,16 +85,10 @@ class Config:
             verify_enabled = False
         else:
             raise BoardError("VERIFY_ENABLED must be true or false.")
-        review_cli = (env.get("AGENT_REVIEW_CLI") or "").strip().lower() or "claude"
-        review_model = (env.get("AGENT_REVIEW_MODEL") or "").strip() or ("opus" if review_cli == "claude" else "")
-        if review_cli not in CLIS:
-            raise BoardError("AGENT_REVIEW_CLI must be claude, agy or muse.")
-        if not review_model or not MODEL_NAME.match(review_model):
-            raise BoardError("AGENT_REVIEW_MODEL must be set to a model name of the review tool.")
         api_base_url = (env.get("AUTOMATON_API_URL") or env.get("API_BASE_URL") or "").strip().rstrip("/")
         return cls(token, match.group(1), int(match.group(2)), repos, int(raw), runner_repo,
                    pool, notice, verify_enabled, api_base_url, (env.get("APP_AUTOMATON_API_KEY") or "").strip(),
-                   review_cli, review_model, (env.get("AGENT_FINISH_RUNNER") or "").strip())
+                   (env.get("AGENT_FINISH_RUNNER") or "").strip())
 
     def full(self, repo: str) -> str:
         return repo if "/" in repo else f"{self.owner}/{repo}"
@@ -102,7 +98,7 @@ MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$")
 CLIS = ("claude", "agy", "muse")
 TOOL_NAMES = {"claude": "Claude Code", "agy": "Antigravity", "muse": "Muse Code"}
 CLAUDE_ALIASES = ("sonnet", "opus", "haiku")
-DEFAULT_POOL = "claude:sonnet:opus"
+DEFAULT_POOL = "claude:sonnet/claude:opus"
 LIMITS_VARIABLE = "AGENT_LIMITS"  # a repository variable on the home repository: {"claude": <epoch seconds the limit ends>}
 LEGACY_KEYS = ("AGENT_CLI", "AGENT_MODEL", "AGENT_REVIEW_CLI", "AGENT_REVIEW_MODEL", "AGENT_FALLBACK_CLI", "AGENT_FALLBACK_MODEL",
                "AGENT_VERIFY_CLI", "AGENT_VERIFY_MODEL")
@@ -116,7 +112,7 @@ def review_problem(review_cli: str, finish_runner: str) -> str:
     runner = (finish_runner or "").strip()
     hosted = not runner or bool(HOSTED_RUNNER.match(runner))
     if hosted and review_cli != "claude":
-        return (f"AGENT_REVIEW_CLI={review_cli} needs a self-hosted runner for the finish step: set AGENT_FINISH_RUNNER to one, "
+        return (f"A pool entry reviewing on {review_cli} needs a self-hosted runner for the finish step: set AGENT_FINISH_RUNNER to one, "
                 "or use claude on hosted runners. No card is started until this is fixed.")
     return ""
 
@@ -125,31 +121,47 @@ def review_problem(review_cli: str, finish_runner: str) -> str:
 class Agent:
     cli: str
     model: str
-    strong: str
+    review_cli: str
+    review_model: str
+
+    @property
+    def strong(self) -> str:
+        return self.review_model
 
 
 def parse_pool(raw: str) -> list:
-    """AGENT_POOL: agents in order of preference, separated by commas or spaces, each cli:model:strong (for example claude:sonnet:opus)."""
+    """AGENT_POOL: entries in order of preference, separated by commas or spaces, each tool:model/reviewtool:reviewmodel (for example
+    muse:muse-spark-1.3-contributor/claude:opus). The old tool:model:strong still parses as tool:model/tool:strong."""
     agents = []
     for item in (raw or "").replace(",", " ").split():
-        parts = item.split(":")
-        if len(parts) != 3 or not all(parts):
-            raise BoardError(f"AGENT_POOL entry {item!r} must look like cli:model:strong, for example claude:sonnet:opus.")
-        cli, model, strong = parts[0].lower(), parts[1], parts[2]
-        if cli not in CLIS:
-            raise BoardError(f"AGENT_POOL entry {item!r}: the tool must be claude, agy or muse.")
-        for name in (model, strong):
+        example = "for example claude:sonnet/claude:opus"
+        if "/" in item:
+            halves = item.split("/")
+            pairs = [h.split(":") for h in halves]
+            if len(halves) != 2 or any(len(p) != 2 or not all(p) for p in pairs):
+                raise BoardError(f"AGENT_POOL entry {item!r} must look like tool:model/reviewtool:reviewmodel, {example}.")
+            (cli, model), (review_cli, review_model) = pairs
+        else:
+            parts = item.split(":")
+            if len(parts) != 3 or not all(parts):
+                raise BoardError(f"AGENT_POOL entry {item!r} must look like tool:model/reviewtool:reviewmodel, {example}.")
+            cli, model, review_model = parts
+            review_cli = cli
+        cli, review_cli = cli.lower(), review_cli.lower()
+        for tool, name in ((cli, model), (review_cli, review_model)):
+            if tool not in CLIS:
+                raise BoardError(f"AGENT_POOL entry {item!r}: the tool must be claude, agy or muse.")
             if not MODEL_NAME.match(name):
                 raise BoardError(f"AGENT_POOL entry {item!r} has characters that are not allowed.")
-            if cli == "claude" and name not in CLAUDE_ALIASES and not name.startswith("claude-"):
+            if tool == "claude" and name not in CLAUDE_ALIASES and not name.startswith("claude-"):
                 raise BoardError(f"AGENT_POOL entry {item!r}: {name} is not a Claude model.")
-            if cli == "agy" and name in CLAUDE_ALIASES:
+            if tool == "agy" and name in CLAUDE_ALIASES:
                 raise BoardError(f"AGENT_POOL entry {item!r}: {name} is a Claude alias, not an agy model.")
-            if cli == "muse" and not name.startswith("muse-"):
+            if tool == "muse" and not name.startswith("muse-"):
                 raise BoardError(f"AGENT_POOL entry {item!r}: {name} is not a Muse model (they start with muse-, for example muse-spark-1.3).")
         if any(a.cli == cli for a in agents):
             raise BoardError(f"AGENT_POOL lists {cli} twice; each tool is one agent.")
-        agents.append(Agent(cli, model, strong))
+        agents.append(Agent(cli, model, review_cli, review_model))
     return agents
 
 
@@ -159,20 +171,19 @@ def pool_from_env(env) -> tuple:
     raw = (env.get("AGENT_POOL") or "").strip()
     old = [k for k in LEGACY_KEYS if (env.get(k) or "").strip()]
     if raw:
-        old = [k for k in old if not k.startswith("AGENT_REVIEW_")]  # the review settings are live again
         return parse_pool(raw), (("The old settings " + ", ".join(old) + " are ignored; remove them.") if old else "")
     if not old:
         return parse_pool(DEFAULT_POOL), ""
     cli = (env.get("AGENT_CLI") or "claude").strip().lower()
     model = (env.get("AGENT_MODEL") or "").strip() or ("sonnet" if cli == "claude" else "")
     review_cli = (env.get("AGENT_REVIEW_CLI") or cli).strip().lower()
-    strong = (env.get("AGENT_REVIEW_MODEL") or "").strip() if review_cli == cli else ""
-    strong = strong or ("opus" if cli == "claude" else model)
+    review_model = (env.get("AGENT_REVIEW_MODEL") or "").strip() or ("opus" if review_cli == "claude" else model)
+    entry = f"{cli}:{model}/{review_cli}:{review_model}"
     try:
-        pool = parse_pool(f"{cli}:{model}:{strong}")
+        pool = parse_pool(entry)
     except BoardError:
         return parse_pool(DEFAULT_POOL), f"The old agent settings could not be migrated; using AGENT_POOL={DEFAULT_POOL}. Set AGENT_POOL in this app's Settings."
-    return pool, f"Migrated from {', '.join(old)} to AGENT_POOL={cli}:{model}:{strong}. Set AGENT_POOL in this app's Settings and remove the old settings."
+    return pool, f"Migrated from {', '.join(old)} to AGENT_POOL={entry}. Set AGENT_POOL in this app's Settings and remove the old settings."
 
 
 _LIMIT_WORDS = re.compile(r"usage limit|(5-hour|weekly|session) limit reached|hit your limit|reached your .{0,30}limit|out of (extra )?usage", re.I)
@@ -299,7 +310,7 @@ def no_agent_message(config, until, busy, then: str = "nothing picked") -> str:
 
 def limit_states(config, limits: dict, now: float) -> list:
     """For the Overview: one row per agent, available or limited until a time."""
-    return [{"cli": a.cli, "name": TOOL_NAMES.get(a.cli, a.cli), "model": a.model, "strong": a.strong,
+    return [{"cli": a.cli, "name": TOOL_NAMES.get(a.cli, a.cli), "model": a.model, "strong": a.review_model, "reviewCli": a.review_cli,
              "limitedUntil": limits[a.cli] if limits.get(a.cli, 0) > now else None} for a in config.pool]
 
 
