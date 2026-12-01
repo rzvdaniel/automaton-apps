@@ -132,7 +132,7 @@
       "summary": "An optional page of the apps people can install from the catalogs you choose, public or sign-in only.",
       "category": "Maintenance",
       "folder": "maintenance/shelf-keeper",
-      "commit": "2584bc3538638b4830d1ef0a1f2303b444216111",
+      "commit": "b78c21c536a2bdf57f9085e24348943d2ebb5214",
       "minServerVersion": "0.2.180",
       "permissions": [],
       "publisher": {
@@ -160,7 +160,7 @@
       "summary": "Your own branded page of the apps your server publishes, public or sign-in only.",
       "category": "Publishing",
       "folder": "publishing/front-keeper",
-      "commit": "a3d388afb2509490b085b908f6ee061bcdc5dbbe",
+      "commit": "b78c21c536a2bdf57f9085e24348943d2ebb5214",
       "minServerVersion": "0.2.180",
       "permissions": [],
       "publisher": {
