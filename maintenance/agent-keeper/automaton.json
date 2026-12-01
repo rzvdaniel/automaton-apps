@@ -98,7 +98,7 @@
       },
       {
         "name": "AGENT_POOL",
-        "description": "Coding agents in order of preference, each tool:model/reviewtool:reviewmodel, space separated (claude, agy or muse; a Muse model starts with muse-). The first names who implements, the second who reviews and verifies releases. One is enough",
+        "description": "Agents in order of preference, each tool:model/reviewtool:reviewmodel (implements/reviews), space separated. One is enough",
         "default": "claude:sonnet/claude:opus"
       },
       {
