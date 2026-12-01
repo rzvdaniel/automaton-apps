@@ -367,8 +367,8 @@ items(first: 100) { nodes {
     number title state body url repository { nameWithOwner }
     labels(first: 30) { nodes { name } }
     comments(last: 30) { nodes { author { login } body createdAt url } }
-    closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number url state mergedAt createdAt headRefName reviews(last: 10) { nodes { state body createdAt authorAssociation } } } }
-    timelineItems(last: 20, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { ... on CrossReferencedEvent { source { ... on PullRequest { number url state mergedAt createdAt headRefName reviews(last: 10) { nodes { state body createdAt authorAssociation } } } } } } }
+    closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number url state mergedAt createdAt headRefName body reviews(last: 10) { nodes { state body createdAt authorAssociation } } } }
+    timelineItems(last: 20, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { ... on CrossReferencedEvent { source { ... on PullRequest { number url state mergedAt createdAt headRefName body reviews(last: 10) { nodes { state body createdAt authorAssociation } } } } } } }
     labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } }
   } }
 } }
@@ -409,11 +409,22 @@ def load_board(gh: GitHub, config: Config) -> dict:
     return {"id": project["id"], "field": status_field.get("id"), "options": {o["name"]: o["id"] for o in status_field.get("options") or []}, "cards": cards}
 
 
+def is_own_pr(card: dict, pr: dict) -> bool:
+    """The pull request is the issue's own work: it closes the issue, its branch starts with agent/<number>-, or its body links the issue
+    (Closes/Fixes/Refs/Part of #N, or <repo>#N). A PR that only mentions the issue is not."""
+    number = card["number"]
+    if pr.get("closes") or str(pr.get("headRefName") or "").startswith(f"agent/{number}-"):
+        return True
+    link = rf"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?|part of)\s*:?\s+(?:{re.escape(card['repo'])})?#{number}\b"
+    return bool(re.search(link, pr.get("body") or "", re.I))
+
+
 def run_prs(card: dict) -> list:
-    """The pull requests opened by the card's current run: created at or after agent:go was last added. Older ones (earlier runs, other
-    work that mentions the issue) are ignored. When the start or a PR's creation time is unknown, the PR counts."""
+    """The card's own pull requests opened by its current run: created at or after agent:go was last added. Older ones (earlier runs) and
+    PRs that only mention the issue are ignored. When the start or a PR's creation time is unknown, the PR counts."""
     started = card.get("started")
-    return [p for p in card["prs"] if not started or not _ts(p.get("createdAt")) or _ts(p["createdAt"]) >= started]
+    return [p for p in card["prs"] if is_own_pr(card, p)
+            and (not started or not _ts(p.get("createdAt")) or _ts(p["createdAt"]) >= started)]
 
 
 TRUSTED_REVIEW_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
@@ -506,7 +517,7 @@ def pr_pill(pr: dict | None) -> dict | None:
 OFF_BOARD_DAYS = 8  # covers this week's usage window
 _off_board_cache: dict = {}  # (repo, number) -> (fetched at, issue node); a pass runs every 10 minutes, so entries live that long
 OFF_BOARD_TTL = 600
-PR_FIELDS = "number url state mergedAt createdAt"
+PR_FIELDS = "number url state mergedAt createdAt headRefName body"
 
 
 def _off_board_issues(gh: GitHub, wanted: list, now: float) -> dict:
@@ -556,7 +567,7 @@ def off_board_records(gh: GitHub, config: Config, board_cards: list, now: float)
     cards = []
     for repo, number, comment in found:
         node = issues.get((repo, number)) or {}
-        prs = {pr["number"]: pr for pr in (node.get("closedByPullRequestsReferences") or {}).get("nodes") or [] if pr}
+        prs = {pr["number"]: dict(pr, closes=True) for pr in (node.get("closedByPullRequestsReferences") or {}).get("nodes") or [] if pr}
         for event in (node.get("timelineItems") or {}).get("nodes") or []:
             pr = (event or {}).get("source") or {}
             if pr.get("number"):

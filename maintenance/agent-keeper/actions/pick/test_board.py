@@ -467,7 +467,7 @@ class AgentRunTests(unittest.TestCase):
     def records(self):
         def comment(text, at):
             return {"author": {"login": "bot"}, "body": text, "createdAt": at, "url": "c"}
-        pr = {"number": 7, "url": "https://github.com/o/r/pull/7", "state": "MERGED", "createdAt": "2026-11-28T10:30:00Z"}
+        pr = {"number": 7, "closes": True, "url": "https://github.com/o/r/pull/7", "state": "MERGED", "createdAt": "2026-11-28T10:30:00Z"}
         return [
             card(1, comments=[comment("Agent run: tool agy, model m, 20 min, fallback: no, exit 0.", "2026-11-28T11:00:00Z")], prs=[pr]),
             card(2, comments=[comment("Agent run: tool claude, model sonnet, 40 min, fallback: yes, exit 0.", "2026-11-28T09:00:00Z")], prs=[pr]),
@@ -727,6 +727,23 @@ class VerifySyncTests(unittest.TestCase):
         out = board.pick_up(gh, cfg())
         self.assertIn(("move", "I20", "o-Ready for agents"), gh.calls)
         self.assertIn("rzvdaniel/automaton#20 to Ready for agents", out["moved"])
+
+    def test_a_merged_pr_that_only_mentions_the_card_leaves_it_in_verify(self):
+        c = card(14, status="Verify", prs=[])
+        c["mentions"] = [{"number": 2026, "state": "OPEN", "headRefName": "agent/14-flaky"},
+                         {"number": 2017, "state": "MERGED", "headRefName": "agent/9-x", "body": "Unrelated, see #14"}]
+        gh = Fake([c], runners={"runners": []})
+        out = board.pick_up(gh, cfg())
+        self.assertNotIn(("move", "I14", "o-Done"), gh.calls)
+        self.assertNotIn("rzvdaniel/automaton#14 to Done", out["moved"])
+
+    def test_an_agent_branch_pr_or_a_linking_pr_moves_to_done(self):
+        for n, pr in ((15, {"headRefName": "agent/15-fix"}), (16, {"body": "Part of #16"}), (17, {"body": "Refs rzvdaniel/automaton#17"})):
+            c = card(n, status="Verify", prs=[])
+            c["mentions"] = [dict(pr, number=100 + n, state="MERGED")]
+            gh = Fake([c], runners={"runners": []})
+            board.pick_up(gh, cfg())
+            self.assertIn(("move", f"I{n}", "o-Done"), gh.calls)
 
     def test_open_pr_stays_in_verify(self):
         c1 = card(30, status="Verify", prs=[{"number": 300, "state": "CLOSED"}, {"number": 301, "state": "OPEN"}])
