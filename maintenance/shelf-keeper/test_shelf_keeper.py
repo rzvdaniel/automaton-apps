@@ -103,6 +103,12 @@ class Server(unittest.TestCase):
             "screenshots": ["https://e.com/a.png", "http://e.com/b.png"], "tags": ["t", " "]}]})[0]
         self.assertEqual((c["icon"], c["description"], c["screenshots"], c["tags"]), ("", "D", ["https://e.com/a.png"], ["t"]))
 
+    def test_relative_assets_resolve_at_commit(self):
+        c = store.parse_catalog("o/a", {"apps": [{"id": "x", "name": "X", "folder": "m/x", "commit": "a" * 40,
+            "icon": "icon.svg", "screenshots": ["screenshots/01.png", "../x.png"]}]})[0]
+        base = "https://raw.githubusercontent.com/o/a/" + "a" * 40 + "/m/x/"
+        self.assertEqual((c["icon"], c["screenshots"]), (base + "icon.svg", [base + "screenshots/01.png"]))
+
     def test_logo_setting(self):
         self.assertEqual(main.App({"LOGO_URL": "https://e.com/l.png"}, fetch=None).config()["logo"], "https://e.com/l.png")
         self.assertEqual(main.App({"LOGO_URL": "javascript:x"}, fetch=None).config()["logo"], "")

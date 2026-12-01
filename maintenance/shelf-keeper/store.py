@@ -38,6 +38,17 @@ def safe_url(value) -> str:
     return value if value.startswith("https://") and len(value) <= 500 and not any(c in value for c in " \"'<>\\") else ""
 
 
+def asset_url(value, repo: str, folder: str, commit: str) -> str:
+    """An https address as is; a safe relative path becomes its raw.githubusercontent.com address at the listed commit."""
+    value = str(value or "").strip()
+    if value.startswith("https://"):
+        return safe_url(value)
+    parts = value.split("/")
+    if folder and commit and all(SAFE_PART.match(p) and p != ".." for p in parts):
+        return f"https://raw.githubusercontent.com/{repo}/{commit}/{folder}/{value}"
+    return ""
+
+
 def parse_catalog(source_repo: str, data) -> list[dict]:
     """The cards of one catalog.json; entries without an id, name or a safe folder/commit are skipped."""
     rows = data.get("apps") if isinstance(data, dict) else None
@@ -64,8 +75,8 @@ def parse_catalog(source_repo: str, data) -> list[dict]:
             "publisher": str(publisher.get("name") or ""),
             "minServerVersion": str(raw.get("minServerVersion") or ""),
             "description": str(raw.get("description") or "")[:4000],
-            "icon": safe_url(raw.get("icon")),
-            "screenshots": [u for u in (safe_url(x) for x in shots[:8]) if u],
+            "icon": asset_url(raw.get("icon"), repo, folder_ok and folder, commit_ok and commit),
+            "screenshots": [u for u in (asset_url(x, repo, folder_ok and folder, commit_ok and commit) for x in shots[:8]) if u],
             "tags": [str(t)[:30] for t in tags[:8] if str(t).strip()],
             "version": str(raw.get("version") or ""),
             "catalog": repo,

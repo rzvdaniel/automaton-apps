@@ -110,11 +110,9 @@ def make_handler(app: App, page: bytes):
                 self.reply(200, (HERE / path.lstrip("/")).read_bytes(), kind, "no-cache")
             elif path == "/api/config":
                 self.reply(200, json.dumps(app.config()).encode())
-            elif path in ("/api/apps",):
+            elif path == "/api/apps":
                 try:
                     self.reply(200, json.dumps(app.apps()).encode())
-                except LookupError as error:
-                    self.reply(404, json.dumps({"error": str(error)}).encode())
                 except (URLError, OSError, ValueError):
                     self.reply(502, json.dumps({"error": "The catalogs could not be read"}).encode())
             else:
