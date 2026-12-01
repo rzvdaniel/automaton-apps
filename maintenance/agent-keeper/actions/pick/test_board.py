@@ -161,10 +161,19 @@ class PickTests(unittest.TestCase):
         self.assertEqual(out["picked"], "")
         self.assertFalse([c for c in gh.calls if "dispatches" in c[1]])
 
-    def test_ignore_run_leaves_the_ending_run_out(self):
-        gh = Fake([card(5, "Running", repo="rzvdaniel/automaton-apps"), card(6)], runs=[self.RUN])
-        out = board.pick_up(gh, cfg(), ignore_run="77")
-        self.assertEqual(out["picked"], "rzvdaniel/automaton#6")
+    def test_a_card_in_running_holds_the_slot(self):
+        gh = Fake([card(5, "Running"), card(6), card(7)])
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["picked"], "")
+        self.assertFalse([c for c in gh.calls if "dispatches" in c[1]])
+
+    def test_pick_message_names_the_card_in_running(self):
+        gh = Fake([card(5, "Running"), card(6)])
+        self.assertIn("automaton#5 is in Running", board.pick_up(gh, cfg())["message"])
+
+    def test_empty_running_starts_the_top_ready_card(self):
+        gh = Fake([card(5, "Done"), card(6), card(7)])
+        self.assertEqual(board.pick_up(gh, cfg())["picked"], "rzvdaniel/automaton#6")
 
     def test_ignore_run_keeps_other_runs_busy(self):
         gh = Fake([card(5, "Running", repo="rzvdaniel/automaton-apps"), card(6)], runs=[self.RUN])
@@ -449,6 +458,16 @@ class RetryTests(unittest.TestCase):
         self.assertIn("Another run", board.retry(gh, cfg(), "rzvdaniel/automaton", 1))
         self.assertIn(("move", "I1", "o-Ready for agents"), gh.calls)
 
+    def test_run_again_waits_while_another_card_is_in_running(self):
+        gh = Fake([card(1, labels=["agent:failed"], status="Inbox"), card(2, "Running")])
+        self.assertIn("automaton#2 is in Running", board.retry(gh, cfg(), "rzvdaniel/automaton", 1))
+        self.assertIn(("move", "I1", "o-Ready for agents"), gh.calls)
+        self.assertFalse([c for c in gh.calls if "dispatches" in c[1]])
+
+    def test_run_again_starts_when_only_its_own_card_is_in_running(self):
+        gh = Fake([card(1, labels=["agent:failed"], status="Running")])
+        self.assertEqual(board.retry(gh, cfg(), "rzvdaniel/automaton", 1), "Started.")
+
     def test_run_again_refuses_a_card_that_did_not_fail(self):
         with self.assertRaises(BoardError):
             board.retry(Fake([card(1)]), cfg(), "rzvdaniel/automaton", 1)
@@ -700,8 +719,9 @@ class NeedsChangesTests(unittest.TestCase):
         self.assertEqual(second["moved"], [])
         dispatches = [c for c in gh.calls if c[0] == "POST" and "dispatches" in c[1]]
         self.assertEqual(len(dispatches), 1)
-        # Once the workflow finishes and the review is cleared, the card is not moved back (the run does that).
+        # Once the workflow finishes, its run moves the card out of Running (#2034); the next card starts.
         gh.runs = [{"status": "completed"}]
+        cards[1]["status"] = "Done"
         pr["reviews"]["nodes"].append(self._rev("APPROVED", "LGTM", "2026-11-28T10:30:00Z", assoc="OWNER"))
         third = board.pick_up(gh, cfg())
         self.assertNotIn("rzvdaniel/automaton#1876 to Verify", third["moved"])
@@ -729,7 +749,7 @@ class OnlyReadyToRunningTests(unittest.TestCase):
         cards = [
             card(10, status="Verify", prs=[{"number": 100, "state": "MERGED"}]),
             card(20, status="Verify", prs=[{"number": 200, "state": "CLOSED"}]),
-            card(30, status="Running", prs=[{"number": 300, "state": "OPEN"}]),
+            card(30, status="Inbox", prs=[{"number": 300, "state": "OPEN"}]),
             card(40, status="Done"),
             card(1),
         ]
