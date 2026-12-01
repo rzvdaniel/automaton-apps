@@ -1,12 +1,237 @@
-.fk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-top: 16px; }
-.fk-card { display: flex; flex-direction: column; gap: 8px; text-decoration: none; color: inherit; border-top: 3px solid var(--accent); }
-.fk-card:hover { border-color: var(--accent); }
-.fk-icon { width: 48px; height: 48px; border-radius: 10px; object-fit: cover; background: var(--line); display: grid; place-items: center; font-weight: 700; }
-.fk-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; align-items: center; }
-.fk-bar .a-input { flex: 1 1 220px; min-width: 0; }
-.fk-chip[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
-#logo { max-height: 40px; max-width: 160px; }
-.fk-shots { display: flex; gap: 12px; overflow-x: auto; margin: 16px 0; }
-.fk-shots img { height: 220px; max-width: 80vw; border-radius: 8px; border: 1px solid var(--line); }
-.fk-desc { white-space: pre-wrap; overflow-wrap: anywhere; }
-.a-btn--primary { background: var(--accent); border-color: var(--accent); }
+/* Front Keeper storefront: the automaton.monster Live apps look
+   (design/catalog-redesign mock/Live.dc.html and mock/HarbourDetails.dc.html),
+   recoloured with the owner's brand (TITLE, LOGO_URL, INTRO, ACCENT_COLOR settings).
+   The page opts into the kit's system look for the design's tokens and font stacks;
+   --accent stays the brand colour, so --orange-ink/--orange-soft derive from it. */
+
+:root[data-look="system"] {
+  --orange-ink: color-mix(in srgb, var(--accent) 80%, black);
+  --orange-soft: color-mix(in srgb, var(--accent) 12%, white);
+  /* "Open to use" badge, from the mock: an availability badge, not a status. */
+  --fk-ok: #1f6b47;
+  --fk-ok-border: #1f8a5b;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-look="system"]:not([data-theme="light"]) {
+    --orange-ink: color-mix(in srgb, var(--accent) 65%, white);
+    --orange-soft: color-mix(in srgb, var(--accent) 18%, black);
+    --fk-ok: #5fbf86;
+    --fk-ok-border: #5fbf86;
+  }
+}
+:root[data-look="system"][data-theme="dark"] {
+  --orange-ink: color-mix(in srgb, var(--accent) 65%, white);
+  --orange-soft: color-mix(in srgb, var(--accent) 18%, black);
+  --fk-ok: #5fbf86;
+  --fk-ok-border: #5fbf86;
+}
+
+.fk-page { max-width: 1160px; margin: 0 auto; padding: 16px 32px 88px; }
+.fk-top { display: flex; justify-content: flex-end; }
+
+/* Buttons: the mock's pill secondary and rounded primary. */
+
+.fk-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  font: 600 15px var(--font); text-decoration: none; cursor: pointer;
+}
+.fk-btn--secondary {
+  min-height: 44px; padding: 0 18px; border-radius: 999px;
+  border: 1.5px solid var(--text); color: var(--text); background: transparent;
+}
+.fk-btn--secondary:hover { transform: translateY(-1px); }
+.fk-btn--primary {
+  min-height: 52px; padding: 0 22px; border-radius: 12px; border: 0;
+  background: var(--accent); color: var(--accent-text, #17181c); font-size: 17px;
+}
+
+/* Hero: the app's own logo, title and intro. */
+
+.fk-hero { display: grid; gap: 14px; padding: 32px 0 6px; }
+.fk-hero__title { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.fk-hero__title h1 {
+  font-size: clamp(2rem, 1.4rem + 3vw, 3.75rem); font-weight: 800;
+  line-height: 1.02; letter-spacing: -0.03em; overflow-wrap: anywhere;
+}
+.fk-logo { width: 64px; height: 64px; flex: none; border-radius: 16px; object-fit: cover; }
+.fk-lede { max-width: 580px; font-size: 19px; line-height: 1.5; color: var(--muted); }
+
+/* Toolbar: 380px search with the category pills on its right, in one row. */
+
+.fk-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 28px; }
+.fk-search {
+  flex: 0 1 380px; display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 16px;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
+}
+.fk-search:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+.fk-search svg { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2; }
+.fk-search input {
+  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+  font: 16px var(--font); color: var(--text);
+}
+.fk-search input::placeholder { color: var(--muted); }
+.fk-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.fk-pill {
+  min-height: 40px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  font: 500 15px var(--font); cursor: pointer; white-space: nowrap;
+}
+.fk-pill:hover { border-color: var(--text); }
+.fk-pill[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); font-weight: 600; }
+.fk-more { position: relative; }
+.fk-more__btn {
+  min-height: 40px; padding: 0 12px 0 14px; display: inline-flex; align-items: center; gap: 6px;
+  border-radius: 999px; border: 1px dashed var(--border); background: transparent;
+  color: var(--muted); font: 500 15px var(--font); cursor: pointer; white-space: nowrap;
+}
+.fk-more__btn:hover { border-color: var(--text); color: var(--text); }
+.fk-more__btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; }
+.fk-more__list {
+  position: absolute; z-index: 10; top: calc(100% + 8px); right: 0; min-width: 200px; max-width: 280px;
+  margin: 0; padding: 6px; list-style: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+}
+.fk-more__list button {
+  display: block; width: 100%; text-align: left; padding: 8px 12px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--text); font: 500 15px var(--font); cursor: pointer;
+}
+.fk-more__list button:hover { background: var(--surface-2); }
+.fk-more__list button[aria-current="true"] { font-weight: 700; }
+
+.fk-count {
+  margin: 24px 0 0; font-size: 13px; font-weight: 600;
+  letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted);
+}
+
+/* Cards: equal height in a row, the meta pinned to the bottom. */
+
+.fk-grid {
+  list-style: none; margin: 18px 0 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 20px;
+  align-items: stretch;
+}
+.fk-grid > li { min-width: 0; }
+.fk-card {
+  position: relative; display: flex; flex-direction: column; height: 100%;
+  border: 1px solid var(--border); border-radius: 16px; background: var(--surface);
+  overflow: hidden; color: var(--text); text-decoration: none;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.fk-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+.fk-cover { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--surface-2); }
+.fk-cover--fallback {
+  display: grid; place-items: center;
+  background: color-mix(in srgb, hsl(var(--fk-h, 36) 60% 55%) 16%, var(--surface));
+}
+.fk-cover--plain { background: var(--surface-2); }
+.fk-cover--fallback span {
+  font: 700 44px/1 var(--display); letter-spacing: 0.02em;
+  color: color-mix(in srgb, hsl(var(--fk-h, 36) 55% 40%) 80%, var(--text));
+}
+.fk-cover--plain span { color: var(--muted); }
+.fk-card__body { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px 18px; flex: 1; min-width: 0; }
+.fk-card__row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fk-card__name { font: 600 20px var(--font); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+/* The name link stretches over the whole card. */
+.fk-card__name::after { content: ""; position: absolute; inset: 0; }
+.fk-badge {
+  flex: none; font: 500 11.5px var(--mono); white-space: nowrap;
+  color: var(--fk-ok); border: 1px solid var(--fk-ok-border); border-radius: 999px; padding: 2px 9px;
+}
+.fk-card__summary {
+  margin: 0; font-size: 16px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2;
+  -webkit-box-orient: vertical; overflow: hidden;
+}
+.fk-card__meta {
+  margin: auto 0 0; padding-top: 8px; font: 13px var(--mono);
+  color: var(--muted); overflow-wrap: anywhere;
+}
+
+.fk-more-wrap { display: grid; gap: 8px; justify-items: center; margin-top: 32px; }
+.fk-showing { font-size: 14px; color: var(--muted); }
+
+/* "Want your app here?" band. */
+
+.fk-publish {
+  margin-top: 48px; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 16px; padding: 22px 24px;
+  border: 1px dashed var(--border); border-radius: 16px; background: var(--surface);
+}
+.fk-publish p { margin: 0; font-size: 18px; }
+
+/* App page. */
+
+.fk-back { font-size: 15px; color: var(--muted); text-decoration: none; }
+.fk-back:hover { text-decoration: underline; }
+.fk-detail { display: grid; gap: 28px; padding-top: 40px; }
+.fk-head { display: flex; flex-wrap: wrap; gap: 28px; align-items: center; }
+.fk-icon { width: 120px; height: 120px; flex: none; border-radius: 30px; object-fit: cover; }
+div.fk-icon {
+  display: grid; place-items: center;
+  font: 700 44px/1 var(--display);
+  background: color-mix(in srgb, hsl(var(--fk-h, 36) 60% 55%) 16%, var(--surface));
+  color: color-mix(in srgb, hsl(var(--fk-h, 36) 55% 40%) 80%, var(--text));
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 16%, transparent);
+}
+div.fk-icon--plain { background: var(--surface-2); color: var(--muted); }
+.fk-head__main { flex: 1 1 480px; min-width: 0; display: grid; gap: 10px; align-content: start; }
+.fk-eyebrow {
+  font-size: 12px; font-weight: 600; letter-spacing: 0.12em;
+  text-transform: uppercase; color: var(--orange-ink);
+}
+.fk-head__main h1 {
+  font-size: clamp(2rem, 1.5rem + 2.5vw, 3.25rem); font-weight: 700;
+  line-height: 1.04; letter-spacing: -0.02em; overflow-wrap: anywhere;
+}
+.fk-by { color: var(--muted); font-size: 16px; }
+.fk-head__summary { max-width: 640px; font-size: 19px; line-height: 1.5; color: var(--muted); }
+.fk-actions { display: grid; gap: 10px; flex: 0 1 240px; }
+.fk-host { text-align: center; font: 12.5px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.fk-nolaunch { font-size: 14px; color: var(--muted); }
+
+.fk-gallery { display: grid; gap: 14px; padding: 32px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); }
+.fk-stage {
+  display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0;
+  border: 1px solid var(--border); border-radius: 16px; overflow: hidden; background: var(--bg);
+}
+.fk-stage img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fk-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 120px), 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+.fk-thumb {
+  aspect-ratio: 16 / 9; padding: 0; border-radius: 10px; overflow: hidden;
+  border: 1px solid var(--border); background: var(--bg); cursor: pointer;
+}
+.fk-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fk-thumb[aria-current="true"] { outline: 3px solid var(--accent); outline-offset: 2px; }
+.fk-cap { font-size: 14px; color: var(--muted); }
+
+.fk-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 320px); gap: 48px; align-items: start; padding: 28px 0 8px; }
+.fk-about { display: grid; gap: 16px; align-content: start; font-size: 17px; line-height: 1.65; color: var(--muted); min-width: 0; }
+.fk-about h2 { font-size: 28px; font-weight: 700; color: var(--text); }
+.fk-about p { overflow-wrap: anywhere; }
+.fk-tags { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 6px; margin: 0; padding-left: 0; list-style: none; }
+.fk-tag {
+  font: 12px var(--mono); padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--border); color: var(--muted);
+}
+.fk-facts { border: 1px solid var(--border); border-radius: 18px; background: var(--surface); padding: 8px 22px; margin: 0; }
+.fk-facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--border); font-size: 15px; }
+.fk-facts > div:last-child { border-bottom: 0; }
+.fk-facts dt { color: var(--muted); }
+.fk-facts dd { margin: 0; font-weight: 500; text-align: right; overflow-wrap: anywhere; }
+
+@media (max-width: 900px) {
+  .fk-cols { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .fk-page { padding: 12px 16px 64px; }
+  .fk-search { flex: 1 1 100%; }
+  .fk-pills { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; padding-bottom: 4px; }
+  .fk-gallery { padding: 16px; }
+  .fk-icon { width: 88px; height: 88px; border-radius: 22px; }
+  div.fk-icon { font-size: 32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fk-card, .fk-btn--secondary { transition: none; }
+  .fk-card:hover, .fk-btn--secondary:hover { transform: none; }
+}

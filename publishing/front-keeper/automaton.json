@@ -1,11 +1,11 @@
 {
   "name": "Front Keeper",
   "summary": "Your own branded page of the apps your server publishes, public or sign-in only.",
-  "description": "A storefront under your own name, logo and colour: a grid of cards for the apps this server publishes (icon, name, summary, category) with search and category filters, and a detail page per app with screenshots and an Open button. It reads the server's public listing, so publishing stays as it is. Make it public for your customers, or keep it private so Automaton asks for a sign-in; install a second copy for the other audience.",
+  "description": "A storefront under your own name, logo and colour, in the automaton.monster Live apps look: a hero with search and category pills, cover cards for the apps this server publishes, and a detail page per app with a screenshot gallery, About, tags, a facts card and an Open button. It reads the server's public listing, so publishing stays as it is. Make it public for your customers, or keep it private so Automaton asks for a sign-in; install a second copy for the other audience.",
   "application": {
     "kind": "web",
     "permissions": [],
-    "description": "Your own branded page of the apps your server publishes, public or sign-in only.",
+    "description": "Your own branded page of the apps your server publishes, in the Live apps look.",
     "pages": [{ "path": "/", "label": "Apps" }],
     "build": {
       "image": "python:3.12-slim",

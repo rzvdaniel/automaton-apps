@@ -1,6 +1,6 @@
 # Front Keeper
 
-An organization's own page of the apps its Automaton server publishes, under its own name, logo and colour. It shows a grid of cards (icon, name, summary, category) with search and category chips, and a detail page per app (screenshots, description, an **Open** button to the app's public address). Light and dark follow the visitor's system; at phone width the cards stack in one column.
+An organization's own page of the apps its Automaton server publishes, under its own name, logo and colour, in the automaton.monster Live apps look. It shows a hero with the page title and intro, search with category pills (extra categories sit in a **More** menu), and a grid of cover cards (screenshot, name, an **Open to use** badge when the app opens in a browser, summary, creator and category); past 24 apps a **Show more** button adds the next 24 and the address remembers it (`?show=48`). Each app page shows the icon, name, author, summary, the **Open app** button, a screenshot gallery, About (the short description), tags and a facts card. It never shows the app's README or docs. Light and dark follow the visitor's system; at phone width the search goes full width, the pills scroll sideways and the cards stack in one column.
 
 It only reads the server's public listing (`GET /api/public/marketplace/apps`), so publishing and `automaton listing ...` stay as they are. It does not replace the built-in store page.
 
