@@ -1,12 +1,12 @@
 # Shelf Keeper
 
-An optional page of the apps people can install from the catalogs you choose. It shows a grid of cards (icon, name, summary, category) with search and category chips, and a detail page per app with its docs (the README), the permissions it asks for and a link to its source. Light and dark follow the visitor's system; at phone width the cards stack in one column. Permissions show on the detail page, not on the cards, and there is no "Recommended" section.
+An optional page of the apps people can install from the catalogs you choose. It shows a hero with your title and intro, a search box with the biggest categories as pills (the rest under More), three-column cards where the whole card is the link, and a Show more button after 24 apps (the address keeps it, `?show=48`). Each app page shows icon, name, author, summary, screenshots, About (the description), tags and a facts card with the permissions it asks for and a source link. It never shows the app's README or docs. Light and dark follow the visitor's system; at phone width the cards stack in one column. Permissions show on the detail page, not on the cards, and there is no "Recommended" section.
 
 Installing is out of scope: people install from Studio's Catalog. Shelf Keeper only lets your teams browse an approved list without opening Studio.
 
 ## Data
 
-Each configured catalog's `catalog.json` is read live from `raw.githubusercontent.com` (cached for five minutes), and each app's README is read at the commit the catalog lists. A new catalog app therefore appears without any rebuild. Two catalogs are merged and sorted by name; if one cannot be read the other is still shown, and the last good list is kept if all fail. Only public GitHub repositories work.
+Each configured catalog's `catalog.json` is read live from `raw.githubusercontent.com` (cached for five minutes). A new catalog app therefore appears without any rebuild. Two catalogs are merged and sorted by name; if one cannot be read the other is still shown, and the last good list is kept if all fail. Only public GitHub repositories work.
 
 ## Public or private
 
@@ -19,6 +19,7 @@ Inside Automaton, Automaton's own sign-in sits in front. Leave the app private a
 | `CATALOGS` | Catalogs as `owner/repo` or `owner/repo@branch`, comma-separated. Default `rzvdaniel/automaton-apps`. |
 | `TITLE` | Page title, for example "Acme approved apps". |
 | `INTRO` | Optional short line under the title. |
+| `LOGO_URL` | Optional https address of a logo shown above the title. |
 | `ACCENT_COLOR` | Brand colour as hex, for example `#0f766e`; anything else falls back to the default. |
 
 Changes show after a reload.

@@ -1,7 +1,7 @@
 {
   "name": "Shelf Keeper",
   "summary": "An optional page of the apps people can install from the catalogs you choose, public or sign-in only.",
-  "description": "A browsable shelf of the apps in the catalogs you point it at (the official one, your own, or both): a grid of cards (icon, name, summary, category) with search and category filters, and a detail page per app with its docs, the permissions it asks for and a source link. It reads each catalog.json live, so a new catalog app appears without a rebuild. Your teams browse an approved list without opening Studio; installing still happens in Studio's Catalog.",
+  "description": "A browsable shelf of the apps in the catalogs you point it at (the official one, your own, or both): three-column cards (the whole card is the link) with search, category pills and a Show more button, and a page per app with its summary, description, screenshots, tags, facts and the permissions it asks for. It reads each catalog.json live, so a new catalog app appears without a rebuild. Your teams browse an approved list without opening Studio; installing still happens in Studio's Catalog.",
   "application": {
     "kind": "web",
     "permissions": [],
@@ -30,6 +30,7 @@
       { "name": "CATALOGS", "description": "Catalogs to list: GitHub repositories as owner/repo, optionally owner/repo@branch, separated by commas. Each needs a catalog.json at its root. Empty means rzvdaniel/automaton-apps", "default": "rzvdaniel/automaton-apps" },
       { "name": "TITLE", "description": "Title of the page, for example \"Acme approved apps\"", "default": "Apps to install" },
       { "name": "INTRO", "description": "Optional. A short line under the title", "default": "" },
+      { "name": "LOGO_URL", "description": "Optional. An https address of a logo shown above the title", "default": "" },
       { "name": "ACCENT_COLOR", "description": "Your brand colour as a hex code, for example #0f766e", "default": "#0f766e" }
     ]
   }
