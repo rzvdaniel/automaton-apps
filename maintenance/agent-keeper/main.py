@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 import keeper
 
@@ -43,7 +43,7 @@ class Keeper:
         self.lock = threading.Lock()
         self.running = None  # {"action", "startedAt"} while a script runs
         self.state = self.load()
-        self.cache = {}  # name -> (time, value): the queue for 30 seconds, the newest tool versions for an hour
+        self.cache = {}  # name -> (time, value): the agents and the picker for 30 seconds, the newest tool versions for an hour
         self.api = None  # replaced in tests
         self.pick_lock = threading.Lock()  # one pick-up pass at a time, whoever asks
         self.wrong_delay = 2.0  # seconds a wrong pick-now token waits for its answer
@@ -76,8 +76,6 @@ class Keeper:
     def config(self):
         return board.Config.from_env({"AGENT_GH_TOKEN": self.settings.gh_token, "AGENT_BOARD": self.settings.board, "AGENT_REPOS": self.settings.repos,
                                       "AGENT_PARALLEL": self.settings.parallel, "AGENT_REPO": self.settings.repo,
-                                      "VERIFY_ENABLED": self.settings.verify_enabled, "AUTOMATON_API_URL": self.settings.api_base_url,
-                                      "APP_AUTOMATON_API_KEY": self.settings.api_key,
                                       **self.settings.agent_env})
 
     def cached(self, name: str, ttl: float, make):
@@ -90,15 +88,31 @@ class Keeper:
             self.cache[name] = (time.time(), value)
         return value
 
-    def queue(self) -> dict:
-        """The Queue tab's data from GitHub, kept for 30 seconds. A failure becomes a message, never a stack trace."""
+    def agents(self) -> dict:
+        """The pool with its limits (one GitHub request), kept for 30 seconds. A failure becomes a message, never a stack trace."""
         def make():
             try:
                 config = self.config()
-                return {"ok": True, "data": board.snapshot(self.api or board.GitHub(config.token), config)}
+                pool = board.limit_states(config, board.read_limits(self.api or board.GitHub(config.token), config), time.time())
+                return {"ok": True, "pool": pool, "poolNotice": config.pool_notice}
             except board.BoardError as error:
-                return {"ok": False, "message": str(error)}
-        return self.cached("queue", 30, make)
+                return {"ok": False, "message": str(error), "pool": []}
+        return self.cached("agents", 30, make)
+
+    def picker(self) -> dict:
+        """The picker line: when the last agent-issue.yml run started and whether GitHub accepts the token for the board (two requests at most), kept for 30 seconds."""
+        def make():
+            if not self.settings.gh_token:
+                return {"ok": True, "lastPass": None, "token": "missing", "message": "No AGENT_GH_TOKEN secret is saved."}
+            try:
+                config = self.config()
+                gh = self.api or board.GitHub(config.token)
+                accepted = board.board_readable(gh, config)
+                return {"ok": True, "lastPass": board.last_agent_run(gh, config) if accepted else None,
+                        "token": "ok" if accepted else "rejected", "message": "" if accepted else "GitHub token rejected"}
+            except board.BoardError as error:
+                return {"ok": False, "lastPass": None, "token": "unknown", "message": str(error)}
+        return self.cached("picker", 30, make)
 
     def token_problem(self) -> str | None:
         """Why the saved token cannot pick up (a missing scope), or None. Checked once an hour; an unreachable GitHub says nothing."""
@@ -113,19 +127,6 @@ class Keeper:
 
     def latest(self) -> dict:
         return self.cached("latest", 3600, keeper.latest_versions)
-
-    def run_again(self, repo: str, number) -> tuple[int, dict]:
-        if not isinstance(number, int) or not isinstance(repo, str):
-            return 400, {"status": "invalid", "message": "Say which card."}
-        try:
-            config = self.config()
-            message = board.retry(self.api or board.GitHub(config.token), config, repo, number)
-        except board.BoardError as error:
-            return 400, {"status": "invalid", "message": str(error)}
-        with self.lock:
-            self.cache.pop("queue", None)
-        log(f"run again {repo}#{number}")
-        return 200, {"status": "ok", "message": message}
 
     def new_pick_token(self) -> str:
         """Makes the token for pick-now, keeps only its hash and returns the token once. A new one replaces the old."""
@@ -157,68 +158,10 @@ class Keeper:
         finally:
             self.pick_lock.release()
         with self.lock:
-            self.cache.pop("queue", None)
+            self.cache.pop("agents", None)
+            self.cache.pop("picker", None)
         log(f"pick-now: {result.get('picked') or 'nothing picked'}")
         return 200, {"status": "ok", **result}
-
-    def live(self, run_id: str, viewer: str | None) -> tuple[int, dict]:
-        """One run's progress and last output lines, read from the machine and masked; the platform checks the viewer."""
-        try:
-            body = keeper.build_live_request(self.settings, run_id)
-        except ValueError as error:
-            return 400, {"status": "invalid", "message": str(error)}
-        if self.settings.missing():
-            return 400, {"status": "invalid", "message": self.settings.missing()}
-        status, data, message = keeper.host_exec(self.settings, body, viewer, 30)
-        if status != "ok" or not isinstance(data, dict):
-            return CODES.get(status, 502), {"status": status, "message": message or "The machine could not be read."}
-        secrets = (self.settings.gh_token, self.settings.api_key, viewer or "")
-        return 200, {"status": "ok", **keeper.parse_live(data.get("output") or "", secrets)}
-
-    def stop(self, repo, number, run_id) -> tuple[int, dict]:
-        if not isinstance(number, int) or isinstance(number, bool) or not isinstance(repo, str) or not isinstance(run_id, int) or isinstance(run_id, bool):
-            return 400, {"status": "invalid", "message": "Say which run."}
-        try:
-            config = self.config()
-            message = board.stop_run(self.api or board.GitHub(config.token), config, repo, number, run_id)
-        except board.BoardError as error:
-            return 400, {"status": "invalid", "message": str(error)}
-        with self.lock:
-            self.cache.pop("queue", None)
-        log(f"stop run {run_id} {repo}#{number}")
-        return 200, {"status": "ok", "message": message}
-
-    def pick_run_now(self) -> tuple[int, dict]:
-        """Run now on the Queue page: the same pass as the Pick up schedule, once at a time (a pass already running answers 409)."""
-        if not self.settings.gh_token:
-            return 400, {"status": "invalid", "message": "No AGENT_GH_TOKEN secret is saved."}
-        if not self.pick_lock.acquire(blocking=False):
-            return 409, {"status": "conflict", "message": "A pick up is already running."}
-        try:
-            config = self.config()
-            result = board.pick_up(self.api or board.GitHub(config.token), config)
-        except board.BoardError as error:
-            return 502, {"status": "error", "message": str(error)}
-        finally:
-            self.pick_lock.release()
-        with self.lock:
-            self.cache.pop("queue", None)
-        log(f"pick up now: {result.get('picked') or 'nothing picked'}")
-        return 200, {"status": "ok", "picked": result.get("picked") or "",
-                     "message": ("Picked " + result["picked"] + ".") if result.get("picked") else result.get("message") or "Nothing to pick."}
-
-    def verify_now(self) -> tuple[int, dict]:
-        try:
-            config = self.config()
-            result = board.verify(self.api or board.GitHub(config.token), config, force=True)
-        except board.BoardError as error:
-            return 400, {"status": "invalid", "message": str(error)}
-        with self.lock:
-            self.cache.pop("queue", None)
-        log(f"verify now: {result.get('message', '')}")
-        if not result.get("started"):
-            return 409, {"status": "conflict", "message": result.get("message", "")}
-        return 200, {"status": "ok", "message": result.get("message", "")}
 
     def start(self, action: str, token: str | None, viewer: str | None) -> tuple[int, dict]:
         """Validates and starts one run. Status runs in the request; the others in a thread (they take minutes)."""
@@ -314,24 +257,6 @@ def make_handler(app: Keeper):
                 if app.settings.in_automaton and not self.admin():
                     return self.json(403, {"status": "forbidden", "message": "Only a system administrator can create the token."})
                 return self.json(200, {"status": "ok", "token": app.new_pick_token()})
-            if path == "/api/retry":  # the GitHub token acts here, so the platform's administrator role is required
-                if not self.admin():
-                    return self.json(403, {"status": "forbidden", "message": "Only a system administrator can run a card again."})
-                body = body if isinstance(body, dict) else {}
-                return self.json(*app.run_again(body.get("repo"), body.get("number")))
-            if path == "/api/stop":  # the GitHub token acts here, so the platform's administrator role is required
-                if not self.admin():
-                    return self.json(403, {"status": "forbidden", "message": "Only a system administrator can stop a run."})
-                body = body if isinstance(body, dict) else {}
-                return self.json(*app.stop(body.get("repo"), body.get("number"), body.get("run")))
-            if path == "/api/pick":
-                if not self.admin():
-                    return self.json(403, {"status": "forbidden", "message": "Only a system administrator can run Pick up."})
-                return self.json(*app.pick_run_now())
-            if path == "/api/verify":
-                if not self.admin():
-                    return self.json(403, {"status": "forbidden", "message": "Only a system administrator can start verification."})
-                return self.json(*app.verify_now())
             if not path.startswith("/api/run/"):
                 return self.json(404, {"error": "Not found"})
             token = body.get("token") if isinstance(body, dict) and isinstance(body.get("token"), str) else None
@@ -342,13 +267,10 @@ def make_handler(app: Keeper):
             path = urlsplit(self.path).path
             if path == "/health":
                 return self.send_body(200, b"ok", "text/plain")
-            if path == "/api/queue":
-                return self.json(200, app.queue())
-            if path == "/api/live":  # the output of a run: administrators only
-                if not self.admin():
-                    return self.json(403, {"status": "forbidden", "message": "Only a system administrator can watch a run."})
-                run = (parse_qs(urlsplit(self.path).query).get("run") or [""])[0]
-                return self.json(*app.live(run, self.headers.get("X-Automaton-Viewer-Token")))
+            if path == "/api/agents":
+                return self.json(200, app.agents())
+            if path == "/api/picker":
+                return self.json(200, app.picker())
             if path == "/api/token":
                 return self.json(200, {"problem": app.token_problem()})
             if path == "/api/latest":
