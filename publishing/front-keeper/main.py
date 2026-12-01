@@ -2,7 +2,7 @@
 """Front Keeper: a branded page of the apps a server publishes.
 
   GET /                 the page
-  GET /api/config       title, logo, intro and accent colour (settings)
+  GET /api/config       title, logo, intro, accent colour and the text readable on it (settings)
   GET /api/apps         the cards, read from the server's GET /api/public/marketplace/apps
   GET /health
 
@@ -47,7 +47,8 @@ class App:
         self.cached: tuple[float, list[dict]] | None = None
 
     def config(self) -> dict:
-        return {"title": self.title, "intro": self.intro, "logo": self.logo, "accent": self.accent}
+        return {"title": self.title, "intro": self.intro, "logo": self.logo, "accent": self.accent,
+                "accentText": store.accent_text(self.accent)}
 
     @staticmethod
     def fetch_http(url: str):
