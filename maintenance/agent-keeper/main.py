@@ -19,9 +19,11 @@ import keeper
 
 try:
     import board
+    import nightly
 except ImportError:  # from the source folder, before the build copies it
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "actions", "pick"))
     import board
+    import nightly
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = {
@@ -113,6 +115,30 @@ class Keeper:
             except board.BoardError as error:
                 return {"ok": False, "lastPass": None, "token": "unknown", "message": str(error)}
         return self.cached("picker", 30, make)
+
+    def nightly(self) -> dict:
+        """The last nightly full check (release, passed, failed or running, run link), kept for 30 seconds."""
+        def make():
+            if not self.settings.gh_token:
+                return {"ok": True, "last": None}
+            try:
+                config = self.config()
+                return {"ok": True, "last": nightly.last_result(self.api or board.GitHub(config.token), config)}
+            except board.BoardError as error:
+                return {"ok": False, "last": None, "message": str(error)}
+        return self.cached("nightly", 30, make)
+
+    def catch_up_nightly(self) -> None:
+        """Starts a missed night on start: the last 02:00 UTC passed without a dispatch. A release that already has a passed or running full check starts nothing."""
+        if not self.settings.gh_token:
+            return
+        try:
+            config = self.config()
+            gh = self.api or board.GitHub(config.token)
+            if nightly.due(nightly.read_record(gh, config), time.time()):
+                log("nightly: " + nightly.nightly(gh, config)["message"])
+        except board.BoardError as error:
+            log(f"nightly catch-up failed: {error}")
 
     def token_problem(self) -> str | None:
         """Why the saved token cannot pick up (a missing scope), or None. Checked once an hour; an unreachable GitHub says nothing."""
@@ -271,6 +297,8 @@ def make_handler(app: Keeper):
                 return self.json(200, app.agents())
             if path == "/api/picker":
                 return self.json(200, app.picker())
+            if path == "/api/nightly":
+                return self.json(200, app.nightly())
             if path == "/api/token":
                 return self.json(200, {"problem": app.token_problem()})
             if path == "/api/latest":
@@ -296,6 +324,7 @@ def main() -> int:
         print(f"Invalid setting: {error}", file=sys.stderr)
         return 2
     port = int(os.environ.get("AUTOMATON_PORT", "8080"))
+    threading.Thread(target=app.catch_up_nightly, daemon=True).start()
     log(f"Agent Keeper listening on port {port}")
     ThreadingHTTPServer(("0.0.0.0", port), make_handler(app)).serve_forever()
     return 0

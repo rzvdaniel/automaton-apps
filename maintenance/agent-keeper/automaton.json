@@ -20,7 +20,7 @@
         "executable": "sh",
         "arguments": [
           "-c",
-          "python -m py_compile main.py keeper.py actions/pick/board.py actions/pick/main.py && mkdir -p dist/ui dist/scripts && cp main.py keeper.py actions/pick/board.py index.html keeper.js keeper.css dist/ && cp scripts/*.sh dist/scripts/ && cp ui/app.css ui/app.js dist/ui/"
+          "python -m py_compile main.py keeper.py actions/pick/board.py actions/pick/nightly.py actions/pick/main.py && mkdir -p dist/ui dist/scripts && cp main.py keeper.py actions/pick/board.py actions/pick/nightly.py index.html keeper.js keeper.css dist/ && cp scripts/*.sh dist/scripts/ && cp ui/app.css ui/app.js dist/ui/"
         ],
         "workingDirectory": "."
       },
@@ -123,6 +123,14 @@
         "action": "pick",
         "description": "Start the next agent issue from the board",
         "cron": "*/10 * * * *",
+        "timeZone": "Etc/UTC",
+        "input": {}
+      },
+      {
+        "name": "Nightly check",
+        "action": "nightly",
+        "description": "Start the full release install check for the newest server release",
+        "cron": "0 2 * * *",
         "timeZone": "Etc/UTC",
         "input": {}
       }

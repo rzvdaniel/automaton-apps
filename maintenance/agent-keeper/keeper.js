@@ -4,7 +4,7 @@
   var view = document.getElementById("view");
   var subtitle = document.getElementById("subtitle");
   var TABS = ["machine", "setup"];
-  var state = null, agents = null, picker = null, latest = {}, tokenProblem = null, message = "", poll = null, tab = "machine", refreshTimer = null;
+  var state = null, agents = null, picker = null, nightly = null, latest = {}, tokenProblem = null, message = "", poll = null, tab = "machine", refreshTimer = null;
   var LABELS = { setup: "Set up", status: "Refresh status", remove: "Remove", "update-tools": "Update tools" };
   var REFRESH_MS = 5 * 60 * 1000;
 
@@ -76,7 +76,7 @@
   function renderMachine() {
     if (state.missing) return notConfigured();
     var p = parsed();
-    var html = tokenNote() + (needsSetup() ? setupNote() : "") + pickerLine();
+    var html = tokenNote() + (needsSetup() ? setupNote() : "") + pickerLine() + nightlyLine();
     if (!p) {
       html += state.status && state.status.status !== "ok" ? '<div class="a-note a-note--warning">' + esc(state.status.message || "The status could not be read.") + "</div>" : '<p class="a-empty">No status yet.</p>';
       return html + agentCards(null);
@@ -119,6 +119,20 @@
     return r ? "pool #" + (pool.indexOf(r) + 1) + ": " + r.model + ", reviews on " + r.strong : "";
   }
   function notConfigured() { return '<section class="a-waiting"><h2 class="a-waiting__title">Not configured</h2><p>' + esc(state.missing) + "</p></section>"; }
+
+  function nightlyLine() {
+    var text, bad = false;
+    if (!nightly) text = "checking";
+    else if (!nightly.ok) { text = nightly.message || "could not read"; bad = true; }
+    else if (!nightly.last) text = "none yet";
+    else {
+      var l = nightly.last;
+      text = l.version + ": " + l.state;
+      bad = l.state === "failed";
+    }
+    var link = nightly && nightly.last && nightly.last.url ? ' <a href="' + esc(nightly.last.url) + '" target="_blank" rel="noopener">run</a>' : "";
+    return '<div class="hrow picker"><span class="dot' + (bad ? " dot--warn" : "") + '"></span>Nightly full check ' + esc(text) + link + "</div>";
+  }
 
   function pickerLine() {
     var text, bad = false;
@@ -262,6 +276,7 @@
 
   function loadMachine() {
     request("api/agents").then(function (r) { if (r.ok) { agents = r.body; if (state) render(); } });
+    request("api/nightly").then(function (r) { if (r.ok) { nightly = r.body; if (state) render(); } });
     return request("api/picker").then(function (r) { if (r.ok) { picker = r.body; if (state) render(); } });
   }
 

@@ -1,0 +1,23 @@
+apiVersion: automaton.dev/v1
+kind: Action
+metadata:
+  name: Nightly check
+  key: nightly
+  description: Start the full release install check (depth full, mode all) for the newest server release unless it already has a passed or running full run.
+spec:
+  runtime: python
+  entrypoint: main.py
+  timeoutSeconds: 300
+  schedulable: true
+  allowedExecutionScopes:
+    - AppRunner
+  defaultConcurrencyPolicy: SkipIfRunning
+  output:
+    type: object
+    properties:
+      started:
+        type: boolean
+      version:
+        type: string
+      message:
+        type: string
