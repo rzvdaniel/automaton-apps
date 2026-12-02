@@ -1,6 +1,10 @@
 {
   "name": "Agent Keeper",
   "summary": "Turns a machine that only has an Automaton Runner into a GitHub Actions agent machine, with no SSH.",
+  "icon": "icon.svg",
+  "screenshots": [
+    "screenshots/01-overview.jpg"
+  ],
   "description": "Agent Keeper starts the next agent issue from the board every 10 minutes (the Pick up Action), shows the machine, its disks and the agents, and installs Claude Code, gh, git, Docker and the build tools on a machine, registers it as a self-hosted GitHub Actions runner with the agent label and runs it as a service. Set up can be run again safely and changes nothing that is already done; Remove unregisters the runner and removes the service; Update tools upgrades the tools. The page shows the runner's state, the tool versions, the disk and the last log of each run. It runs its scripts as root on the machine through runner:host-exec, so it works only when a system administrator has turned on host access for the server, owns the app and has approved it for that machine. A runner registration or removal token is typed on the page for each run, goes to the script once and is never saved or logged; the app stores no token. The Pick up Action and the page read the board with the secret AGENT_GH_TOKEN.",
   "application": {
     "kind": "web",

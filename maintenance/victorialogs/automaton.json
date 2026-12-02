@@ -1,6 +1,10 @@
 {
   "name": "VictoriaLogs",
   "summary": "Search your server's and apps' logs in the browser, with live tail, history and a cap on disk use.",
+  "icon": "icon.svg",
+  "screenshots": [
+    "screenshots/01-overview.jpg"
+  ],
   "description": "The Apache-2.0 VictoriaLogs log database from VictoriaMetrics, packaged from a pinned upstream release with its web UI (open /select/vmui/). Once an administrator approves its logs:receive permission, the Automaton API, Worker and the Runner that hosts it send their logs to it over OpenTelemetry, with no setting. It keeps 14 days and at most 2 GiB of logs by default.",
   "category": "Monitoring",
   "application": {

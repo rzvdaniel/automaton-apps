@@ -1,6 +1,10 @@
 {
   "name": "Backup Warden",
   "summary": "Copies your server's backups to another place, every night.",
+  "icon": "icon.svg",
+  "screenshots": [
+    "screenshots/01-overview.jpg"
+  ],
   "description": "Uploads each new encrypted backup to your own bucket (checks every 15 minutes; an upload that already exists is skipped). Failures and a stale off-site copy also go to an optional webhook. The page shows the newest backup, lists the off-site copies with a restore command for each, and lets a system administrator press Back up now and send off-site. It asks for backups:read, backups:run (start a backup; it cannot read the backup key) and notify:email.",
   "application": {
     "kind": "web",

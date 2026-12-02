@@ -1,12 +1,23 @@
 {
   "name": "Release Keeper",
   "summary": "Shows the current release, past releases with notes and verification, daily reports and lessons, and emails the daily report.",
+  "icon": "icon.svg",
+  "screenshots": [
+    "screenshots/01-overview.jpg"
+  ],
   "description": "Keeps one place for releases, verification state, daily reports (Morning and End of day) and lessons learned. Syncs from GitHub and server health endpoints every 15 minutes, saves reports and verification history in its own SQLite database, and emails the daily report to the owner.",
   "application": {
     "kind": "web",
-    "permissions": ["notify:email"],
+    "permissions": [
+      "notify:email"
+    ],
     "description": "Shows releases, daily reports and lessons, and emails the daily report.",
-    "pages": [{ "path": "/", "label": "Releases" }],
+    "pages": [
+      {
+        "path": "/",
+        "label": "Releases"
+      }
+    ],
     "build": {
       "image": "python:3.12-slim",
       "command": {
@@ -94,7 +105,9 @@
         "description": "Generate and email the Morning daily report",
         "cron": "0 7 * * *",
         "timeZone": "Etc/UTC",
-        "input": { "kind": "morning" }
+        "input": {
+          "kind": "morning"
+        }
       },
       {
         "name": "Daily report (End of day)",
@@ -102,7 +115,9 @@
         "description": "Generate and email the End of day report",
         "cron": "0 18 * * *",
         "timeZone": "Etc/UTC",
-        "input": { "kind": "eod" }
+        "input": {
+          "kind": "eod"
+        }
       }
     ]
   }

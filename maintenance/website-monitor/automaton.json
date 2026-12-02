@@ -1,12 +1,23 @@
 {
   "name": "Website Monitor",
   "summary": "Checks your websites on a schedule and alerts you by email or webhook when one is down or its certificate is about to expire.",
+  "icon": "icon.svg",
+  "screenshots": [
+    "screenshots/01-overview.jpg"
+  ],
   "description": "Checks the sites you add on its page every few minutes (status, optional keyword, response time, days left on the TLS certificate) and sends one alert when a site goes down and one when it recovers. Emails through the server (permission notify:email) and also works with Slack, Discord, Telegram or any webhook URL. Can ping a heartbeat URL after every good run so an outside service notices if this server stops.",
   "application": {
     "kind": "web",
-    "permissions": ["notify:email"],
+    "permissions": [
+      "notify:email"
+    ],
     "description": "Checks your websites on a schedule and alerts you by email or webhook when one is down or its certificate is about to expire.",
-    "pages": [{ "path": "/", "label": "Monitors" }],
+    "pages": [
+      {
+        "path": "/",
+        "label": "Monitors"
+      }
+    ],
     "build": {
       "image": "python:3.12-slim",
       "command": {
