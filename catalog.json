@@ -8,12 +8,16 @@
       "summary": "Copies your server's backups to another place, every night.",
       "category": "Maintenance",
       "folder": "maintenance/offsite-backup",
-      "commit": "2da8f764a145673b53f51535eda8a1103494061c",
+      "commit": "8e5a92fd32533e58074abf227b898ef8fec42fbe",
       "minServerVersion": "0.2.126",
       "permissions": [
         "backups:read",
         "backups:run",
         "notify:email"
+      ],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
       ],
       "publisher": {
         "name": "Automaton"
@@ -25,10 +29,14 @@
       "summary": "Checks your websites on a schedule and alerts you by email or webhook when one is down or its certificate is about to expire.",
       "category": "Monitoring",
       "folder": "maintenance/website-monitor",
-      "commit": "2da8f764a145673b53f51535eda8a1103494061c",
+      "commit": "8e5a92fd32533e58074abf227b898ef8fec42fbe",
       "minServerVersion": "0.2.31",
       "permissions": [
         "notify:email"
+      ],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
       ],
       "publisher": {
         "name": "Automaton"
@@ -40,7 +48,7 @@
       "summary": "Live stats, alerts and one-click maintenance for this server.",
       "category": "Monitoring",
       "folder": "maintenance/server-console",
-      "commit": "59edb19b24ed2e0d186e9426f74e41ed16ee24e7",
+      "commit": "8e5a92fd32533e58074abf227b898ef8fec42fbe",
       "minServerVersion": "0.2.173",
       "permissions": [
         "server:read",
@@ -55,6 +63,9 @@
         "security:read"
       ],
       "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
+      ],
       "publisher": {
         "name": "Automaton"
       },
@@ -67,10 +78,14 @@
       "summary": "Search your server's and apps' logs in the browser, with live tail, history and a cap on disk use.",
       "category": "Monitoring",
       "folder": "maintenance/victorialogs",
-      "commit": "2da8f764a145673b53f51535eda8a1103494061c",
+      "commit": "8e5a92fd32533e58074abf227b898ef8fec42fbe",
       "minServerVersion": "0.2.168",
       "permissions": [
         "logs:receive"
+      ],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
       ],
       "publisher": {
         "name": "Automaton"
@@ -84,10 +99,14 @@
       "summary": "Shows who fail2ban has banned on this server, and why, on its own page and a Home card.",
       "category": "Monitoring",
       "folder": "maintenance/gate-keeper",
-      "commit": "2da8f764a145673b53f51535eda8a1103494061c",
+      "commit": "8e5a92fd32533e58074abf227b898ef8fec42fbe",
       "minServerVersion": "0.2.167",
       "permissions": [
         "security:read"
+      ],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
       ],
       "publisher": {
         "name": "Automaton"
@@ -101,10 +120,14 @@
       "summary": "Gives each of your jobs a check-in URL and alerts you by email or webhook when a check-in is missed.",
       "category": "Monitoring",
       "folder": "maintenance/heartbeat",
-      "commit": "2da8f764a145673b53f51535eda8a1103494061c",
+      "commit": "8e5a92fd32533e58074abf227b898ef8fec42fbe",
       "minServerVersion": "0.2.31",
       "permissions": [
         "notify:email"
+      ],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
       ],
       "publisher": {
         "name": "Automaton"
@@ -116,10 +139,14 @@
       "summary": "Turns a machine that only has an Automaton Runner into a GitHub Actions agent machine, with no SSH.",
       "category": "Maintenance",
       "folder": "maintenance/agent-keeper",
-      "commit": "cd7852df8cbccdb5fcf221040319d8d425634fee",
+      "commit": "8e5a92fd32533e58074abf227b898ef8fec42fbe",
       "minServerVersion": "0.2.180",
       "permissions": [
         "runner:host-exec"
+      ],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
       ],
       "publisher": {
         "name": "Automaton"
@@ -131,9 +158,13 @@
       "summary": "An optional page of the apps people can install from the catalogs you choose, public or sign-in only.",
       "category": "Maintenance",
       "folder": "maintenance/shelf-keeper",
-      "commit": "b78c21c536a2bdf57f9085e24348943d2ebb5214",
+      "commit": "8e5a92fd32533e58074abf227b898ef8fec42fbe",
       "minServerVersion": "0.2.180",
       "permissions": [],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
+      ],
       "publisher": {
         "name": "Automaton"
       }
@@ -144,10 +175,14 @@
       "summary": "Shows the current release, past releases with notes and verification, daily reports and lessons, and emails the daily report.",
       "category": "Maintenance",
       "folder": "maintenance/release-keeper",
-      "commit": "e3a0e40f79c1319669626eab6a9eed0c02a415f5",
+      "commit": "8e5a92fd32533e58074abf227b898ef8fec42fbe",
       "minServerVersion": "0.2.180",
       "permissions": [
         "notify:email"
+      ],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
       ],
       "publisher": {
         "name": "Automaton"
@@ -159,9 +194,13 @@
       "summary": "Your own branded page of the apps your server publishes, public or sign-in only.",
       "category": "Publishing",
       "folder": "publishing/front-keeper",
-      "commit": "b78c21c536a2bdf57f9085e24348943d2ebb5214",
+      "commit": "8e5a92fd32533e58074abf227b898ef8fec42fbe",
       "minServerVersion": "0.2.180",
       "permissions": [],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
+      ],
       "publisher": {
         "name": "Automaton"
       }
