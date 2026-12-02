@@ -78,7 +78,7 @@
       "summary": "Search your server's and apps' logs in the browser, with live tail, history and a cap on disk use.",
       "category": "Monitoring",
       "folder": "maintenance/victorialogs",
-      "commit": "8e5a92fd32533e58074abf227b898ef8fec42fbe",
+      "commit": "639cb35c3eb768769ad75d37f862b9637fdadbea",
       "minServerVersion": "0.2.168",
       "permissions": [
         "logs:receive"
