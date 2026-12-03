@@ -40,20 +40,10 @@ class Config:
     runner_repo: str = ""
     pool: list = field(default_factory=lambda: parse_pool(DEFAULT_POOL))
     pool_notice: str = ""
-    finish_runner: str = ""
-
-    def review_problem(self) -> str:
-        """Why the pool's reviewers cannot work, or "". The finish step runs on GitHub-hosted runners unless AGENT_FINISH_RUNNER names a self-hosted one, and only Claude Code is installed there."""
-        for agent in self.pool:
-            problem = review_problem(agent.review_cli, self.finish_runner)
-            if problem:
-                return problem
-        return ""
 
     def dispatch_inputs(self, agent: "Agent") -> dict:
         """Implementation on the agent's default model; the review and security pass run on the entry's reviewer, whatever tool wrote the code."""
         return {"agent_cli": agent.cli, "agent_model": agent.model, "review_cli": agent.review_cli, "review_model": agent.review_model}
-
 
     @classmethod
     def from_env(cls, env) -> "Config":
@@ -72,7 +62,7 @@ class Config:
         runner_repo = (env.get("AGENT_REPO") or "").strip().removeprefix("https://github.com/").strip("/")
         pool, notice = pool_from_env(env)
         return cls(token, match.group(1), int(match.group(2)), repos, int(raw), runner_repo,
-                   pool, notice, (env.get("AGENT_FINISH_RUNNER") or "").strip())
+                   pool, notice)
 
     def full(self, repo: str) -> str:
         return repo if "/" in repo else f"{self.owner}/{repo}"
@@ -86,19 +76,6 @@ DEFAULT_POOL = "claude:sonnet/claude:opus"
 LIMITS_VARIABLE = "AGENT_LIMITS"  # a repository variable on the home repository: {"claude": <epoch seconds the limit ends>}
 LEGACY_KEYS = ("AGENT_CLI", "AGENT_MODEL", "AGENT_REVIEW_CLI", "AGENT_REVIEW_MODEL", "AGENT_FALLBACK_CLI", "AGENT_FALLBACK_MODEL",
                "AGENT_VERIFY_CLI", "AGENT_VERIFY_MODEL")
-
-
-HOSTED_RUNNER = re.compile(r"^(ubuntu|windows|macos)-", re.I)
-
-
-def review_problem(review_cli: str, finish_runner: str) -> str:
-    """The finish step runs on a GitHub-hosted runner when AGENT_FINISH_RUNNER is empty or a hosted label (ubuntu-latest, ...); only claude runs there."""
-    runner = (finish_runner or "").strip()
-    hosted = not runner or bool(HOSTED_RUNNER.match(runner))
-    if hosted and review_cli != "claude":
-        return (f"A pool entry reviewing on {review_cli} needs a self-hosted runner for the finish step: set AGENT_FINISH_RUNNER to one, "
-                "or use claude on hosted runners. No card is started until this is fixed.")
-    return ""
 
 
 @dataclass(frozen=True)
@@ -682,9 +659,6 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
         active_home = home_running[:untracked]
     active_home_ids = {c["item"] for c in active_home}
     result["moved"] += queue_unblocked(gh, board, config)
-    if config.review_problem():
-        result["message"] = config.review_problem()
-        return result
     if not runner_ok(gh, config):
         result["message"] = "The runner is not set up yet; nothing picked."
         return result
