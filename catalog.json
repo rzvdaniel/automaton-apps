@@ -228,7 +228,7 @@
       "summary": "Create a one-question poll, share a link, and watch live results with no sign-in required.",
       "category": "Publishing",
       "folder": "publishing/quick-poll",
-      "commit": "277e4e766c7097ed293eade7c1aac03b364ce8d2",
+      "commit": "1dbc2743296369faeb8c6fd25bb86b54d33c1d2b",
       "minServerVersion": "0.2.31",
       "permissions": [],
       "icon": "icon.svg",
