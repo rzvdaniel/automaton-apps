@@ -242,13 +242,38 @@
       if (back) back.addEventListener('click', () => { showResults = false; draw(); });
 
       document.getElementById('copyBtn').addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(window.location.href);
+        const url = window.location.href;
+        let ok = false;
+        if (navigator.clipboard && window.isSecureContext) {
+          try {
+            await navigator.clipboard.writeText(url);
+            ok = true;
+          } catch {
+            ok = false;
+          }
+        }
+        if (!ok) {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = url;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            ta.setSelectionRange(0, url.length);
+            ok = document.execCommand('copy');
+            document.body.removeChild(ta);
+          } catch {
+            ok = false;
+          }
+        }
+        if (ok) {
           copied = true;
           draw();
           setTimeout(() => { copied = false; draw(); }, 2000);
-        } catch {
-          /* ignore */
+        } else {
+          window.prompt('Copy this poll link:', url);
         }
       });
     }
