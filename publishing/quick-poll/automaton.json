@@ -1,0 +1,53 @@
+{
+  "name": "Quick Poll",
+  "summary": "Create a one-question poll, share a link, and watch live results with no sign-in required.",
+  "icon": "icon.svg",
+  "screenshots": [
+    "screenshots/01-overview.jpg"
+  ],
+  "description": "Create a quick poll with 2 to 8 options (single or multiple choice), get a clean shareable link, and let anyone vote in one click with live results. Stores polls and votes in SQLite with no external dependencies.",
+  "application": {
+    "kind": "web",
+    "permissions": [],
+    "description": "Create a one-question poll, share a link, and watch live results with no sign-in required.",
+    "pages": [
+      {
+        "path": "/",
+        "label": "New poll"
+      }
+    ],
+    "build": {
+      "image": "python:3.12-slim",
+      "command": {
+        "executable": "sh",
+        "arguments": [
+          "-c",
+          "python -m py_compile main.py store.py && mkdir -p dist && cp main.py store.py index.html style.css app.js icon.svg dist/"
+        ],
+        "workingDirectory": "."
+      },
+      "outputDirectory": "dist",
+      "timeoutSeconds": 180
+    },
+    "runtime": {
+      "image": "python:3.12-slim",
+      "user": "1000:1000",
+      "command": {
+        "executable": "python",
+        "arguments": [
+          "main.py"
+        ],
+        "workingDirectory": "dist"
+      },
+      "port": 8080
+    },
+    "health": {
+      "path": "/health",
+      "startupTimeoutSeconds": 60
+    },
+    "storage": {
+      "dataDirectory": "data",
+      "mounts": []
+    }
+  }
+}

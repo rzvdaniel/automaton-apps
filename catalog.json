@@ -221,6 +221,23 @@
       "publisher": {
         "name": "Automaton"
       }
+    },
+    {
+      "id": "quick-poll",
+      "name": "Quick Poll",
+      "summary": "Create a one-question poll, share a link, and watch live results with no sign-in required.",
+      "category": "Publishing",
+      "folder": "publishing/quick-poll",
+      "commit": "fd1009c0aa9761ab018bd9ad9a769777d8c93b41",
+      "minServerVersion": "0.2.31",
+      "permissions": [],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
+      ],
+      "publisher": {
+        "name": "Automaton"
+      }
     }
   ]
 }
