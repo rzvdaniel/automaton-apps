@@ -2,6 +2,9 @@
   "name": "Quick Poll",
   "summary": "Create a one-question poll, share a link, and watch live results with no sign-in required.",
   "icon": "icon.svg",
+  "screenshots": [
+    "screenshots/01-overview.jpg"
+  ],
   "description": "Create a quick poll with 2 to 8 options (single or multiple choice), get a clean shareable link, and let anyone vote in one click with live results. Stores polls and votes in SQLite with no external dependencies.",
   "application": {
     "kind": "web",
