@@ -189,5 +189,5 @@ class PollStore:
 
 
 def default_db_path() -> Path:
-    data_dir = os.environ.get("AUTOMATON_DATA_DIR") or os.environ.get("DATA_DIR") or "data"
+    data_dir = os.environ.get("AUTOMATON_APP_DATA_DIR") or os.environ.get("AUTOMATON_DATA_DIR") or os.environ.get("DATA_DIR") or "data"
     return Path(data_dir) / "quick-poll.db"
