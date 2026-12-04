@@ -276,17 +276,10 @@ class PickTests(unittest.TestCase):
         self.assertEqual(gh.calls[0][2]["inputs"], {"repo": "rzvdaniel/automaton-apps", "number": "5", "agent_cli": "muse",
                                                     "agent_model": "muse-spark-1.3", "review_cli": "claude", "review_model": "opus"})
 
-    def test_review_tool_not_claude_needs_a_self_hosted_finish_runner(self):
+    def test_muse_reviewer_is_accepted(self):
         env = {"AGENT_GH_TOKEN": "t", "AGENT_POOL": "claude:sonnet/muse:muse-wonder-1.0"}
         gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
-        out = board.pick_up(gh, Config.from_env(env))
-        self.assertEqual(out["picked"], "")
-        self.assertIn("needs a self-hosted runner", out["message"])
-        self.assertFalse([c for c in gh.calls if "dispatches" in c[1]])
-        gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
-        self.assertEqual(board.pick_up(gh, Config.from_env({**env, "AGENT_FINISH_RUNNER": "ubuntu-latest"}))["picked"], "")
-        gh = Fake([card(5, repo="rzvdaniel/automaton-apps")])
-        board.pick_up(gh, Config.from_env({**env, "AGENT_FINISH_RUNNER": "runner-02"}))
+        board.pick_up(gh, Config.from_env(env))
         self.assertEqual(gh.calls[0][2]["inputs"]["review_cli"], "muse")
 
     def test_pool_entry_names_implementer_and_reviewer(self):
