@@ -48,7 +48,7 @@
       "summary": "Live stats, alerts and one-click maintenance for this server.",
       "category": "Monitoring",
       "folder": "maintenance/server-console",
-      "commit": "8e5a92fd32533e58074abf227b898ef8fec42fbe",
+      "commit": "3fa430e357a62b6920a0fcc11d0a0f679bf3d706",
       "minServerVersion": "0.2.173",
       "permissions": [
         "server:read",
@@ -139,7 +139,7 @@
       "summary": "Turns a machine that only has an Automaton Runner into a GitHub Actions agent machine, with no SSH.",
       "category": "Maintenance",
       "folder": "maintenance/agent-keeper",
-      "commit": "3c27f8fc7d7a72df52ad03ee7c1b09e0c7e17ee6",
+      "commit": "3fa430e357a62b6920a0fcc11d0a0f679bf3d706",
       "minServerVersion": "0.2.180",
       "permissions": [
         "runner:host-exec"
