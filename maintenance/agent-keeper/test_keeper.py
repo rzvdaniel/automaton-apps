@@ -504,3 +504,28 @@ class PickNowTests(ServerTests):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ActionFolderTest(unittest.TestCase):
+    """An Action only gets its own folder: every entrypoint must import from an empty directory."""
+
+    def test_each_action_imports_alone(self):
+        import sys
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "actions")
+        for name in sorted(os.listdir(root)):
+            src = os.path.join(root, name)
+            if not os.path.isfile(os.path.join(src, "main.py")):
+                continue
+            with tempfile.TemporaryDirectory() as tmp:
+                dst = os.path.join(tmp, name)
+                shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__", "test_*.py"))
+                code = ("import importlib.util,sys,os;sys.path.insert(0,os.path.dirname(sys.argv[1]));s=importlib.util.spec_from_file_location('m',sys.argv[1]);"
+                        "m=importlib.util.module_from_spec(s);s.loader.exec_module(m)")
+                r = subprocess.run([sys.executable, "-c", code, os.path.join(dst, "main.py")], cwd=tmp, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, f"{name}: {r.stderr}")
+
+    def test_shared_modules_match_pick(self):
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "actions")
+        for f in ("board.py", "nightly.py"):
+            with open(os.path.join(root, "pick", f)) as a, open(os.path.join(root, "nightly", f)) as b:
+                self.assertEqual(a.read(), b.read(), f"actions/nightly/{f} must equal actions/pick/{f}")
