@@ -7,7 +7,8 @@
   "Heartbeat": "Monitoring",
   "Agent Keeper": "Maintenance",
   "Release Keeper": "Maintenance",
-  "File Browser": "Maintenance",
-  "Adminer": "Maintenance",
+  "Shelf Keeper": "Maintenance",
+  "Front Keeper": "Publishing",
+  "Quick Poll": "Publishing",
   "Ghost": "Publishing"
 }
