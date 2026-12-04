@@ -7,7 +7,7 @@ import json
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pick"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # an Action only gets its own folder
 import board  # noqa: E402
 import nightly  # noqa: E402
 

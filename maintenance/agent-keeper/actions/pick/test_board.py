@@ -406,7 +406,6 @@ class MergedPrTests(unittest.TestCase):
         out = board.pick_up(gh, cfg())
         self.assertEqual(out["picked"], "rzvdaniel/automaton#2")
         self.assertNotIn(("move", "I1", "o-Done"), gh.calls)
-        self.assertFalse([c for c in gh.calls if c[:2] == ("POST", "/repos/rzvdaniel/automaton/issues/1/comments")])
         self.assertFalse([c for c in gh.calls if c[:2] == ("POST", "/repos/rzvdaniel/automaton/issues/1/labels")])
 
     def test_merged_pr_that_only_mentions_the_card_does_not_skip_it(self):
@@ -422,6 +421,22 @@ class MergedPrTests(unittest.TestCase):
         gh = Fake([c, card(2)])
         self.assertEqual(board.pick_up(gh, cfg())["picked"], "rzvdaniel/automaton#2")
         self.assertNotIn(("move", "I1", "o-Done"), gh.calls)
+
+    def test_merged_part_of_pr_on_own_branch_does_not_block(self):
+        c = card(1)
+        c["mentions"] = [dict(self.PR, headRefName="agent/1-fix-it", body="Part of #1")]
+        self.assertEqual(board.pick_up(Fake([c]), cfg())["picked"], "rzvdaniel/automaton#1")
+
+    def test_closing_merged_pr_skip_is_commented_once_over_two_passes(self):
+        c = card(1, prs=[dict(self.PR, closes=True)])
+        gh = Fake([c])
+        board.pick_up(gh, cfg())
+        posts = [x for x in gh.calls if x[:2] == ("POST", "/repos/rzvdaniel/automaton/issues/1/comments")]
+        self.assertEqual(len(posts), 1)
+        c["comments"].append({"author": {"login": "rzvdaniel-bot"}, "body": posts[0][2]["body"], "createdAt": "2026-12-03T00:00:00Z"})
+        board.pick_up(gh, cfg())
+        posts = [x for x in gh.calls if x[:2] == ("POST", "/repos/rzvdaniel/automaton/issues/1/comments")]
+        self.assertEqual(len(posts), 1)
 
     def test_newer_next_round_comment_is_picked(self):
         gh = Fake([card(1, prs=[self.PR], comments=[self.comment("Next round: fix the rest", "2026-11-29T12:00:00Z")])])

@@ -368,7 +368,7 @@ items(first: 100) { nodes {
     labels(first: 30) { nodes { name } }
     comments(last: 30) { nodes { author { login } body createdAt url } }
     closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number url state mergedAt createdAt headRefName reviews(last: 10) { nodes { state body createdAt authorAssociation } } } }
-    timelineItems(last: 20, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { ... on CrossReferencedEvent { source { ... on PullRequest { number url state mergedAt createdAt headRefName reviews(last: 10) { nodes { state body createdAt authorAssociation } } } } } } }
+    timelineItems(last: 20, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { ... on CrossReferencedEvent { source { ... on PullRequest { number url state mergedAt createdAt headRefName body reviews(last: 10) { nodes { state body createdAt authorAssociation } } } } } } }
     labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } }
   } }
 } }
@@ -630,8 +630,10 @@ def merged_pr_blocking(card: dict) -> dict | None:
     """A merged pull request that already did the card's work (it closes the issue or is on the card's own agent/<N>- branch), or None. A "next round" comment from the owner or the bot that is newer
     than the merge means the work goes on, so then nothing blocks. A merge time that is unknown counts as older than any comment."""
     own = f"agent/{card['number']}-"
+    part_of = re.compile(r"\bpart of\s+(\S+/\S+)?#%d\b" % card["number"], re.I)
     merged = [p for p in card["prs"] if p.get("state") == "MERGED"
-              and (p.get("closes") or str(p.get("headRefName") or "").startswith(own))]  # a mention or "Part of #N" does not
+              and (p.get("closes") or (str(p.get("headRefName") or "").startswith(own)
+                                       and not part_of.search(p.get("body") or "")))]  # a mention or "Part of #N" does not
     if not merged:
         return None
     pr = max(merged, key=lambda p: _ts(p.get("mergedAt")) or 0)
@@ -641,6 +643,11 @@ def merged_pr_blocking(card: dict) -> dict | None:
                 and (_ts(c.get("createdAt")) or 0) > merged_at:
             return None
     return pr
+
+
+def merged_skip_comment(pr: dict) -> str:
+    return (f"Agent Keeper skips this Ready card: PR #{pr['number']} already merged and closes it. "
+            "Close the issue if the work is done; otherwise change the PR to \"Part of\" or file a new issue.")
 
 
 def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") -> dict:
@@ -723,8 +730,13 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
             continue
         if "agent:failed" in card["labels"]:
             continue
-        if merged_pr_blocking(card):
-            continue  # its own PR already merged: the card is not started again, and Agent Keeper does not move it (#2034)
+        blocking = merged_pr_blocking(card)
+        if blocking:
+            # its own PR already merged: the card is not started again, and Agent Keeper does not move it (#2034). Say why once.
+            said = merged_skip_comment(blocking)
+            if not any((c.get("body") or "") == said for c in card["comments"]):
+                gh.request("POST", f"/repos/{card['repo']}/issues/{card['number']}/comments", {"body": said})
+            continue
         if taken and (not area(card) or area(card) in running_areas):
             continue  # a second run starts only in another area than the one running
         start(gh, config, board, card, agent)
