@@ -101,7 +101,7 @@
       "summary": "Shows who fail2ban has banned on this server, and why, on its own page and a Home card.",
       "category": "Monitoring",
       "folder": "maintenance/gate-keeper",
-      "commit": "32a23d1c471de4397fb591445b13160827a73cfd",
+      "commit": "10009573c5332d2ab84f4de0c3e4de5d02b0348a",
       "minServerVersion": "0.2.167",
       "permissions": [
         "security:read"
