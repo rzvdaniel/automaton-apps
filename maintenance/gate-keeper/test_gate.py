@@ -161,7 +161,7 @@ class CardTests(unittest.TestCase):
         for secret in ("203.0.113.9", "2001:db8"):
             self.assertNotIn(secret, text)
         self.assertEqual(card["blocks"][0]["items"][0], {"label": "Banned now", "value": 2, "tone": "info"})
-        self.assertEqual(card["blocks"][1]["rows"][0], {"text": "sshd", "note": "1 now, 12 in 24 h"})
+        self.assertEqual(card["blocks"][1]["rows"][0], {"text": "SSH login", "note": "1 now, 12 in 24 h"})
         self.assertFalse(any(b["type"] == "buttons" for b in card["blocks"]))
 
     def test_empty_not_running_unreported_and_waiting(self):

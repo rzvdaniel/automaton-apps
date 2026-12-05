@@ -179,6 +179,13 @@ def view(status: str, figures: dict | None, message: str, fetched_at: float, ori
     return out
 
 
+JAIL_TITLES = {
+    "sshd": "SSH login",
+    "automaton-scanner": "Web scanner",
+    "automaton-signin": "Automaton sign-in",
+}
+
+
 def build_card(state: dict) -> dict:
     """The Home card: counts, top origins and jail names only. Banned addresses stay on the app's page behind Automaton's sign-in."""
     buttons = {"type": "buttons", "items": [{"label": "Open", "path": "/"}]}
@@ -210,6 +217,6 @@ def build_card(state: dict) -> dict:
             "series": [{"name": "Bans", "tone": "warning", "values": [o["count"] for o in top]}],
         })
     if jails:
-        blocks.append({"type": "list", "rows": [{"text": j["name"][:120], "note": f"{j['banned']} now, {j['last24Hours']} in 24 h"} for j in jails[:5]]})
+        blocks.append({"type": "list", "rows": [{"text": JAIL_TITLES.get(j["name"], j["name"])[:120], "note": f"{j['banned']} now, {j['last24Hours']} in 24 h"} for j in jails[:5]]})
     return {"status": f"{total['banned']} {'address' if total['banned'] == 1 else 'addresses'} banned" if total["banned"] else "No active bans",
             "tone": "ok", "detail": "Fail2ban is running." if state.get("running") else "Fail2ban status unknown.", "blocks": blocks}
