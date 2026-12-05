@@ -35,7 +35,7 @@ class NormalizeTests(unittest.TestCase):
         self.assertEqual(sshd["bans"][0]["bannedAt"], "2026-11-18T11:55:00Z")
         self.assertIsNone(recidive["bans"][0]["expiresAt"])
         self.assertEqual((sshd["banned"], quiet["enabled"]), (1, False))
-        self.assertEqual(gate.totals(figures), {"banned": 2, "lastHour": 3, "last24Hours": 13})
+        self.assertEqual(gate.totals(figures), {"banned": 2, "lastHour": 3, "last24Hours": 13, "countries": 0})
 
     def test_garbage_does_not_crash(self):
         figures = gate.normalize({"jails": [1, {"name": None, "currentBans": [None, {"ip": 5}]}]}, NOW)
