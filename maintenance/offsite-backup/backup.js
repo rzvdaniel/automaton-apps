@@ -3,6 +3,10 @@
   var card = document.getElementById('card');
   var copies = document.getElementById('copies');
   var steps = document.getElementById('steps');
+  var settingsCard = document.getElementById('settings');
+  var saved = null;
+  var settingsDirty = false;
+  var settingsNotice = '';
   var busy = false;
   var notice = '';
   var copiesLoaded = false;
@@ -37,10 +41,82 @@
       html += '<p class="a-hint">Only a system administrator can start a backup.</p>';
     }
     card.innerHTML = html;
+    saved = admin && body.status === 'ok' && data ? data.settings : null;
+    renderSettings();
     if (admin && !copiesLoaded) { copiesLoaded = true; loadCopies(); }
     var button = document.getElementById('run');
     if (button) button.addEventListener('click', start);
   }
+
+  function renderSettings() {
+    if (!saved) { settingsCard.hidden = true; return; }
+    if (location.hash.indexOf('#restore') !== 0) settingsCard.hidden = false;
+    if (settingsDirty && document.getElementById('keep')) return;
+    var html = '<div class="a-card__head"><h2 class="a-card__title">Nightly backup settings</h2></div>';
+    if (!saved.time) {
+      html += '<p class="a-hint">These can be changed here after the server\'s next backup.</p>';
+    } else {
+      html += '<form class="a-form" id="settings-form" novalidate><div class="settings-fields">' +
+        '<label class="a-field"><span class="a-label">Backups kept</span><input class="a-input" id="keep" type="number" inputmode="numeric" min="3" max="365" step="1" value="' + esc(saved.keep) + '"></label>' +
+        '<label class="a-field"><span class="a-label">Nightly time (UTC)</span><input class="a-input" id="time" type="time" value="' + esc(saved.time) + '"></label></div>' +
+        '<dl class="a-kv"><dt>Next run</dt><dd>' + esc(saved.nextRunAt ? when(saved.nextRunAt) : 'not scheduled') + '</dd>' +
+        '<dt>Disk space used</dt><dd id="disk"></dd></dl>' +
+        '<p class="a-note a-note--warning" id="lowering" hidden></p>' +
+        '<p class="a-hint">The backup starts within an hour after this time. Changing the time can fire one off-site freshness alert (STALE_HOURS).</p>' +
+        (settingsNotice ? '<p class="a-note" role="status">' + esc(settingsNotice) + '</p>' : '') +
+        '<div><button class="a-btn a-btn--primary" type="submit" id="save">Save settings</button></div></form>';
+    }
+    settingsCard.innerHTML = html;
+    if (saved.time) previewSettings();
+  }
+
+  function previewSettings() {
+    var keep = Number(document.getElementById('keep').value);
+    var valid = Number.isInteger(keep) && keep >= 3 && keep <= 365;
+    var disk = 'about ' + ui.formatBytes(saved.usedBytes);
+    if (valid && saved.count && keep !== saved.keep) disk += ', about ' + ui.formatBytes(Math.round(saved.usedBytes / saved.count * keep)) + ' with ' + keep + ' kept';
+    document.getElementById('disk').textContent = disk;
+    var removed = valid && keep < saved.keep ? Math.max(0, saved.count + 1 - keep) : 0;
+    var warning = document.getElementById('lowering');
+    warning.hidden = !removed;
+    warning.textContent = removed ? 'The next backup removes ' + removed + ' older backup' + (removed === 1 ? '' : 's') + ' from this server.' : '';
+    document.getElementById('save').disabled = !valid || !document.getElementById('time').value;
+  }
+
+  function saveSettings(event) {
+    event.preventDefault();
+    var wanted = { keep: Number(document.getElementById('keep').value), time: document.getElementById('time').value.slice(0, 5) };
+    document.getElementById('save').disabled = true;
+    fetch('api/settings', { method: 'POST', headers: { 'X-Offsite-Backup': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(wanted) })
+      .then(function (r) { return r.json(); })
+      .then(function (body) {
+        var ok = body.status === 'ok';
+        settingsNotice = ok ? 'Saved. The server applies it within a minute.' : (body.message || 'The settings could not be saved.');
+        settingsDirty = !ok;
+        if (!ok) { showSettingsError(); return; }
+        saved.keep = wanted.keep;
+        saved.time = wanted.time;
+        renderSettings();
+        setTimeout(load, 5000);
+      })
+      .catch(function () { settingsNotice = 'The settings could not be saved.'; showSettingsError(); });
+  }
+
+  function showSettingsError() {
+    var form = document.getElementById('settings-form');
+    var note = form.querySelector('[role="status"]');
+    if (!note) {
+      note = document.createElement('p');
+      note.setAttribute('role', 'status');
+      form.insertBefore(note, form.lastChild);
+    }
+    note.className = 'a-note a-note--critical';
+    note.textContent = settingsNotice;
+    previewSettings();
+  }
+
+  settingsCard.addEventListener('input', function () { settingsDirty = true; settingsNotice = ''; previewSettings(); });
+  settingsCard.addEventListener('submit', saveSettings);
 
   function renderCopies(body) {
     copies.hidden = false;
@@ -84,6 +160,7 @@
     var show = !!match && admin && copyList.length > 0;
     steps.hidden = !show;
     card.hidden = copies.hidden = show;
+    settingsCard.hidden = show || !saved;
     if (show) renderSteps(decodeURIComponent(match[1]));
     else if (admin && copyList.length) copies.hidden = false;
     window.scrollTo(0, 0);
