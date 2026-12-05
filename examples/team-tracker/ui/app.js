@@ -144,24 +144,26 @@
     return ok;
   }
 
-  /** Copies text and calls back with true or false. Studio's app frame has no clipboard permission, so it falls back to the selection copy. */
+  // Studio before rzvdaniel/automaton#2203 gives the app frame no clipboard permission, so fall back to the selection copy.
   function copyText(text, done) {
     var fallback = function () { done(selectionCopy(text)); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done(true); }, fallback);
     else fallback();
   }
 
-  /** Returns the markup of a click-to-copy box. Clicks are handled by the kit, no wiring needed. */
   function copyBox(text) {
     return '<button type="button" class="a-copy" data-copy="' + escapeHtml(text) + '"><span class="a-copy__label" role="status" aria-live="polite">Click to copy</span>' +
       '<code class="a-copy__text">' + escapeHtml(text) + "</code></button>";
   }
 
+  var pressedAt = null;
+  document.addEventListener("mousedown", function (event) { pressedAt = { x: event.clientX, y: event.clientY }; });
+
   document.addEventListener("click", function (event) {
     var box = event.target.closest && event.target.closest("[data-copy]");
     if (!box) return;
-    var selection = window.getSelection && window.getSelection();
-    if (selection && !selection.isCollapsed && box.contains(selection.anchorNode)) return;
+    // A button keeps an earlier selection on click, so only the pointer movement tells a drag from a click.
+    if (event.detail && pressedAt && Math.abs(event.clientX - pressedAt.x) + Math.abs(event.clientY - pressedAt.y) > 4) return;
     var label = box.querySelector(".a-copy__label");
     copyText(box.getAttribute("data-copy"), function (ok) {
       if (!label) return;
