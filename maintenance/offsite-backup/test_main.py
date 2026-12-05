@@ -33,4 +33,6 @@ class NonAdministratorTests(unittest.TestCase):
             script = handle.read()
         self.assertIn("Full restore steps", script)
         self.assertIn("data-copy-text", script)
+        self.assertIn("execCommand('copy')", script)
+        self.assertIn("Copied to clipboard", script)
         self.assertIn(r"sudo bash /opt/automaton-server/restore.sh ' + copy.name.replace(/\.tar\.age$/, '')", script)

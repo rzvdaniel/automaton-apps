@@ -89,9 +89,30 @@
     window.scrollTo(0, 0);
   }
 
+  // Studio shows the app in a frame without clipboard permission, where only the selection copy works.
+  function selectionCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    area.setSelectionRange(0, text.length);
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    area.remove();
+    return ok;
+  }
+
   function copyText(text, button) {
-    var done = function () { var old = button.textContent; button.textContent = 'Copied'; setTimeout(function () { button.textContent = old; }, 1500); };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {});
+    var label = button.getAttribute('data-label') || button.textContent;
+    button.setAttribute('data-label', label);
+    var done = function () { button.textContent = 'Copied to clipboard'; setTimeout(function () { button.textContent = label; }, 2000); };
+    var failed = function () { window.prompt('Copying is blocked here. Select the command and copy it:', text); };
+    var fallback = function () { if (selectionCopy(text)) done(); else failed(); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+    else fallback();
   }
 
   document.addEventListener('click', function (event) {
