@@ -1,6 +1,6 @@
 # Automaton app UI kit
 
-One set of components for every app in this catalog, light and dark from the visitor's system, phone-ready. Version **2.3.0**.
+One set of components for every app in this catalog, light and dark from the visitor's system, phone-ready. Version **2.3.1**.
 
 ## Two looks
 
