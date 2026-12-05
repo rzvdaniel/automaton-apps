@@ -2,6 +2,8 @@ name: Code checks
 
 on:
   pull_request:
+    paths-ignore:
+      - 'catalog.json'
   push:
     branches: [main]
   schedule:

@@ -8,6 +8,8 @@ name: Catalog
 # Servers on 0.2.32 still read the `catalog` branch, so it is published as well until they are gone.
 on:
   pull_request:
+    paths-ignore:
+      - 'catalog.json'
   push:
     branches: [main]
 
