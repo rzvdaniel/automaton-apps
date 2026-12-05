@@ -33,3 +33,4 @@ class NonAdministratorTests(unittest.TestCase):
             script = handle.read()
         self.assertIn("Full restore steps", script)
         self.assertIn("data-copy-text", script)
+        self.assertIn("/path/to/server-backup-folder/", script)
