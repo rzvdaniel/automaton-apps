@@ -87,11 +87,16 @@ def last_checkin(config: Config, now: datetime | None = None, opener=None) -> di
         return None
 
 
+def download_command(config: Config, key: str) -> str:
+    return f"aws s3 cp --endpoint-url '{config.endpoint}' 's3://{config.bucket}/{key}' ./{key.rsplit('/', 1)[-1]}"
+
+
+def restore_script_command(key: str) -> str:
+    return f"sudo bash /opt/automaton-server/restore.sh --archive ./{key.rsplit('/', 1)[-1]} --key /path/to/backup-key"
+
+
 def restore_command(config: Config, key: str) -> str:
-    """Download the copy with the AWS CLI (the administrator's own credentials), then restore it on the server."""
-    file = key.rsplit("/", 1)[-1]
-    return (f"aws s3 cp --endpoint-url '{config.endpoint}' 's3://{config.bucket}/{key}' ./{file}\n"
-            f"sudo bash /opt/automaton-server/restore.sh --archive ./{file} --key /path/to/backup-key")
+    return download_command(config, key) + "\n" + restore_script_command(key)
 
 
 def list_copies(config: Config, now: datetime | None = None, opener=None):
@@ -122,4 +127,5 @@ def list_copies(config: Config, now: datetime | None = None, opener=None):
         return "error", None, "The storage could not be read. Check S3_ENDPOINT and that this server can reach it."
     found.sort(reverse=True)
     return "ok", [{"name": key.rsplit("/", 1)[-1], "createdAt": created.isoformat(), "sizeBytes": size,
-                   "command": restore_command(config, key)} for created, key, size in found[:MAX_LISTING]], None
+                   "command": restore_command(config, key),
+                   "download": download_command(config, key), "restore": restore_script_command(key)} for created, key, size in found[:MAX_LISTING]], None
