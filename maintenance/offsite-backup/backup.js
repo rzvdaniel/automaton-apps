@@ -72,7 +72,7 @@
     if (!copy) { steps.innerHTML = '<div class="a-card"><p class="a-empty">That backup was not found.</p><a class="a-btn" href="#">Back</a></div>'; return; }
     steps.innerHTML = '<div class="a-card"><div class="a-card__head"><h2 class="a-card__title">Full restore steps, ' + esc(when(copy.createdAt)) + '</h2></div>' +
       '<div class="a-banner a-banner--critical"><p class="a-banner__title">This overwrites everything</p><p>The restore replaces the database, keys and all app data with this backup. Services are unavailable meanwhile, and anything saved since is lost.</p></div>' +
-      '<h3>The backup is still on this server</h3><p>No download or backup key is needed. The server keeps only the newest backups, so an older one may be gone; then use the steps below.</p>' + cmd('sudo bash /opt/automaton-server/restore.sh ' + copy.name) +
+      '<h3>The backup is still on this server</h3><p>No download or backup key is needed. The server keeps only the newest backups, so an older one may be gone; then use the steps below.</p>' + cmd('sudo bash /opt/automaton-server/restore.sh ' + copy.name.replace(/\.tar\.age$/, '')) +
       '<h3>The server is lost</h3><p>Install Automaton on the new server, then download the off-site copy and restore it:</p>' + cmd(copy.download) + cmd(copy.restore) +
       '<p>The backup key is not stored in this app. Get it from your password manager and put it in a file on the new server. Check it with <code>age-keygen -y &lt;key file&gt;</code>.</p>' +
       '<p class="a-hint">Save these steps somewhere other than this server, for example with your password manager.</p>' +
