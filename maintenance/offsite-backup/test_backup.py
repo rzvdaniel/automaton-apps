@@ -49,6 +49,28 @@ class BackupTests(unittest.TestCase):
         status, data, _ = backup.backups(SETTINGS, opener=Opener(200, body))
         self.assertEqual((status, data["count"], data["newest"]["name"]), ("ok", 2, "b"))
 
+    def test_settings_are_put_with_the_viewer_token(self):
+        opener = Opener(202, b'{"requested":true}')
+        self.assertEqual(backup.save_settings(SETTINGS, "tok", 14, "01:30", opener=opener)[0], "ok")
+        request = opener.requests[0]
+        self.assertEqual((request.get_method(), request.full_url), ("PUT", "https://api.example.test/api/Install/backups/settings"))
+        self.assertEqual(request.get_header("X-automaton-viewer-token"), "tok")
+        self.assertEqual(json.loads(request.data), {"keep": 14, "time": "01:30"})
+
+    def test_bad_settings_or_no_token_never_reach_the_server(self):
+        opener = Opener()
+        for keep, time in ((2, "03:00"), (366, "03:00"), (True, "03:00"), ("14", "03:00"), (14, "24:00"), (14, None)):
+            self.assertEqual(backup.save_settings(SETTINGS, "tok", keep, time, opener=opener)[0], "invalid")
+        self.assertEqual(backup.save_settings(SETTINGS, None, 14, "03:00", opener=opener)[0], "forbidden")
+        self.assertEqual(opener.requests, [])
+
+    def test_a_server_without_the_settings_request_gets_no_settings(self):
+        old = {"keep": 7, "backups": [{"name": "a", "sizeBytes": 1}]}
+        self.assertIsNone(backup.backups(SETTINGS, opener=Opener(200, json.dumps(old).encode()))[1]["settings"])
+        new = {**old, "nightlyTime": "03:00", "backups": [{"name": "a", "sizeBytes": 1, "archiveSizeBytes": 2}]}
+        found = backup.backups(SETTINGS, opener=Opener(200, json.dumps(new).encode()))[1]["settings"]
+        self.assertEqual((found["keep"], found["time"], found["count"], found["usedBytes"]), (7, "03:00", 1, 3))
+
 
 if __name__ == "__main__":
     unittest.main()

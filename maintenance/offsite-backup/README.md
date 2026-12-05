@@ -13,6 +13,10 @@ Install the app from the store page in Studio (**Install on your server**). The 
 - approval of the `backups:read`, `backups:run` and `notify:email` permissions (a system administrator approves them);
 - the schedules: the Action checks every 15 minutes and uploads any new copy, so the off-site copy follows the server's nightly backup within 15 minutes (you can skip the schedule and run it by hand). A second schedule, **Off-site freshness check**, runs hourly (see below).
 
+## Nightly backup settings
+
+A system administrator sets **Backups kept** (3 to 365) and the **Nightly time** (UTC), with the next run and the disk space used. Lowering the number warns how many older backups the next backup removes. The fields appear only on a server that supports them (after its next backup following the update); changing the time can fire one freshness alert (`STALE_HOURS`).
+
 ## Back up now
 
 The app's page shows the newest server backup. A system administrator presses **Back up now and send off-site**: the app asks the server for a backup (`POST /api/Install/backups/run`, with the administrator's viewer token; anyone else gets 403), the server makes and encrypts it, and the next 15-minute check uploads it. The app never sees the backup key or the database.

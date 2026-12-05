@@ -1,6 +1,7 @@
 import json
 import threading
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
@@ -36,3 +37,33 @@ class NonAdministratorTests(unittest.TestCase):
         self.assertIn("execCommand('copy')", script)
         self.assertIn("Copied to clipboard", script)
         self.assertIn(r"sudo bash /opt/automaton-server/restore.sh ' + copy.name.replace(/\.tar\.age$/, '')", script)
+
+    def post(self, path, role, body, token="tok", header="1"):
+        headers = {"X-Automaton-Viewer-Role": role, "X-Offsite-Backup": header, "Content-Type": "application/json"}
+        if token:
+            headers["X-Automaton-Viewer-Token"] = token
+        request = urllib.request.Request(f"http://127.0.0.1:{self.server.server_port}{path}", data=json.dumps(body).encode(), headers=headers)
+        try:
+            with urllib.request.urlopen(request) as response:
+                return response.status
+        except urllib.error.HTTPError as error:
+            return error.code
+
+    def test_settings_change_is_refused_for_everyone_but_administrators(self):
+        with mock.patch.object(backup, "call") as call:
+            for role in ("member", "viewer", ""):
+                self.assertEqual(self.post("/api/settings", role, {"keep": 14, "time": "03:00"}), 403)
+            self.assertEqual(self.post("/api/settings", "administrator", {"keep": 14, "time": "03:00"}, token=None), 403)
+            self.assertEqual(self.post("/api/settings", "administrator", {"keep": 14, "time": "03:00"}, header=""), 404)
+            call.assert_not_called()
+
+    def test_settings_change_carries_the_viewers_sign_in(self):
+        with mock.patch.object(backup, "call", return_value=("ok", {}, None)) as call:
+            self.assertEqual(self.post("/api/settings", "administrator", {"keep": 14, "time": "03:00"}), 200)
+            self.assertEqual(call.call_args.args[1:4], ("PUT", "/api/Install/backups/settings", "tok"))
+
+    def test_settings_are_only_in_the_state_for_administrators(self):
+        data = {"settings": {"keep": 7}, "count": 1}
+        with mock.patch.object(backup, "backups", return_value=("ok", data, None)):
+            self.assertIsNone(self.get("/api/state", "member")[1]["data"]["settings"])
+            self.assertEqual(self.get("/api/state", "administrator")[1]["data"]["settings"], {"keep": 7})
