@@ -17,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/backup.js": ("backup.js", "text/javascript; charset=utf-8"),
+    "/restore.js": ("restore.js", "text/javascript; charset=utf-8"),
     "/ui/app.css": (os.path.join("ui", "app.css"), "text/css; charset=utf-8"),
     "/ui/app.js": (os.path.join("ui", "app.js"), "text/javascript; charset=utf-8"),
 }
@@ -61,14 +62,16 @@ def make_handler(settings: backup.Settings):
         def do_POST(self):  # noqa: N802
             # A page of this app sets this header; a form on another site cannot.
             path = urlsplit(self.path).path
-            if path not in ("/api/backup", "/api/settings") or self.headers.get("X-Offsite-Backup") != "1":
+            if path not in ("/api/backup", "/api/settings", "/api/restore") or self.headers.get("X-Offsite-Backup") != "1":
                 return self.json(404, {"error": "Not found"})
             token = self.headers.get("X-Automaton-Viewer-Token")
             if path == "/api/backup":
                 return self.reply(backup.run_backup(settings, token))
             body = self.read_body()
             if not self.administrator():
-                return self.json(403, {"status": "forbidden", "message": "Only a system administrator can change backup settings.", "data": None})
+                return self.json(403, {"status": "forbidden", "message": "Only a system administrator can do this.", "data": None})
+            if path == "/api/restore":
+                return self.reply(backup.restore_app(settings, token, body.get("backup"), body.get("app")))
             self.reply(backup.save_settings(settings, token, body.get("keep"), body.get("time")))
 
         def do_GET(self):  # noqa: N802
@@ -80,6 +83,11 @@ def make_handler(settings: backup.Settings):
                 if not self.administrator():
                     return self.json(403, {"status": "forbidden", "message": "Only a system administrator can see the restore list.", "data": None})
                 return self.reply(offsite.list_copies(offsite.Config()))
+            if path == "/api/restore":
+                # App names and what each backup holds are for administrators only.
+                if not self.administrator():
+                    return self.json(403, {"status": "forbidden", "message": "Only a system administrator can restore an app.", "data": None})
+                return self.reply(backup.restorable(settings))
             if path == "/api/state":
                 status, data, message = backup.backups(settings)
                 administrator = self.administrator()

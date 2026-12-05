@@ -1,6 +1,7 @@
 import io
 import json
 import unittest
+from unittest import mock
 from urllib.error import HTTPError
 
 import backup
@@ -70,6 +71,21 @@ class BackupTests(unittest.TestCase):
         new = {**old, "nightlyTime": "03:00", "backups": [{"name": "a", "sizeBytes": 1, "archiveSizeBytes": 2}]}
         found = backup.backups(SETTINGS, opener=Opener(200, json.dumps(new).encode()))[1]["settings"]
         self.assertEqual((found["keep"], found["time"], found["count"], found["usedBytes"]), (7, "03:00", 1, 3))
+
+    def test_bad_restore_requests_never_reach_the_server(self):
+        opener = Opener()
+        for name, app in (("automaton-20261205T030512Z.tar.age", "a"), ("../x", "a"), ("automaton-20261205T030512Z", "../a"), ("automaton-20261205T030512Z", None)):
+            self.assertEqual(backup.restore_app(SETTINGS, "tok", name, app, opener=opener)[0], "invalid")
+        self.assertEqual(backup.restore_app(SETTINGS, None, "automaton-20261205T030512Z", "a", opener=opener)[0], "forbidden")
+        self.assertEqual(opener.requests, [])
+
+    def test_restorable_lists_server_backups_with_app_names_and_nothing_on_older_servers(self):
+        data = {"appRestore": None, "backups": [{"name": "automaton-20261205T030512Z", "apps": [{"id": "x1", "sizeBytes": 5}, {"id": "gone"}]}]}
+        answers = {"/api/Install/backups": data, "/api/apps/status": [{"id": "x1", "name": "Quick Poll"}]}
+        with mock.patch.object(backup, "call", side_effect=lambda s, m, path, *a, **k: ("ok", answers[path], None)):
+            found = backup.restorable(SETTINGS)[1]
+        self.assertEqual([a["name"] for a in found["backups"][0]["apps"]], ["gone", "Quick Poll"])
+        self.assertIsNone(backup.restorable(SETTINGS, opener=Opener(200, b'{"backups": []}'))[1])
 
 
 if __name__ == "__main__":

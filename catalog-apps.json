@@ -1,7 +1,7 @@
 {
   "publisher": { "name": "Automaton" },
   "apps": [
-    { "folder": "maintenance/offsite-backup", "category": "Maintenance", "minServerVersion": "0.2.126" },
+    { "folder": "maintenance/offsite-backup", "category": "Maintenance", "minServerVersion": "0.2.220" },
     { "folder": "maintenance/website-monitor", "category": "Monitoring", "minServerVersion": "0.2.31" },
     { "folder": "maintenance/server-console", "category": "Monitoring", "minServerVersion": "0.2.173", "recommended": true, "recommendedOrder": 1 },
     { "folder": "maintenance/victorialogs", "category": "Monitoring", "minServerVersion": "0.2.168", "recommended": true, "recommendedOrder": 2 },
