@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import unittest
 from unittest import mock
 from urllib.error import HTTPError
@@ -49,6 +50,19 @@ class BackupTests(unittest.TestCase):
             {"name": "a", "createdAt": "2026-11-13T03:00:00Z", "sizeBytes": 1}, {"name": "b", "createdAt": "2026-11-14T03:00:00Z", "sizeBytes": 2}]}).encode()
         status, data, _ = backup.backups(SETTINGS, opener=Opener(200, body))
         self.assertEqual((status, data["count"], data["newest"]["name"]), ("ok", 2, "b"))
+
+    def test_safety_backups_are_not_counted_as_nightly(self):
+        body = json.dumps({"keep": 7, "nightlyTime": "03:00", "backups": [
+            {"name": "automaton-20261205T030000Z", "createdAt": "2026-12-05T03:00:00Z", "sizeBytes": 1},
+            {"name": "automaton-safety-20261205T165500Z", "createdAt": "2026-12-05T16:55:00Z", "sizeBytes": 1}]}).encode()
+        data = backup.backups(SETTINGS, opener=Opener(200, body))[1]
+        self.assertEqual((data["count"], data["safetyCount"], data["settings"]["count"], data["newest"]["name"]), (1, 1, 1, "automaton-20261205T030000Z"))
+
+    def test_page_scripts_use_one_date_form(self):
+        folder = os.path.dirname(os.path.abspath(__file__))
+        for name in ("backup.js", "restore.js"):
+            with open(os.path.join(folder, name)) as source:
+                self.assertNotIn(".replace('T', ' ')", source.read())
 
     def test_settings_are_put_with_the_viewer_token(self):
         opener = Opener(202, b'{"requested":true}')

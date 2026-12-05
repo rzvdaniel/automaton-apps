@@ -70,13 +70,19 @@ def backups(settings: Settings, **kwargs):
     if status != "ok" or not isinstance(data, dict):
         return status, None, message
     items = [b for b in data.get("backups") or [] if isinstance(b, dict)]
-    newest = max(items, key=lambda b: str(b.get("createdAt") or ""), default=None)
+    nightly = [b for b in items if not is_safety(b)]
+    newest = max(nightly, key=lambda b: str(b.get("createdAt") or ""), default=None)
     return "ok", {
         "settings": _settings(data, items),
         "warnings": _warnings(data.get("warnings")),
-        "lastSuccessAt": data.get("lastSuccessAt"), "lastError": data.get("lastError"), "count": len(items),
+        "lastSuccessAt": data.get("lastSuccessAt"), "lastError": data.get("lastError"), "count": len(nightly), "safetyCount": len(items) - len(nightly),
         "newest": {"name": newest.get("name"), "createdAt": newest.get("createdAt"), "sizeBytes": newest.get("sizeBytes")} if newest else None,
     }, None
+
+
+def is_safety(item: dict) -> bool:
+    kind = str(item.get("kind") or item.get("type") or "").lower()
+    return "safety" in kind or "safety" in str(item.get("name") or "").lower()
 
 
 def _warnings(raw) -> list:
@@ -97,7 +103,7 @@ def _settings(data: dict, items: list) -> dict | None:
     # Servers without the settings request (rzvdaniel/automaton#2200) do not send nightlyTime at all.
     if "nightlyTime" not in data or not isinstance(data.get("keep"), int) or data["keep"] < 1:
         return None
-    return {"keep": data["keep"], "time": data.get("nightlyTime"), "nextRunAt": data.get("nextRunAt"), "count": len(items),
+    return {"keep": data["keep"], "time": data.get("nightlyTime"), "nextRunAt": data.get("nextRunAt"), "count": len([b for b in items if not is_safety(b)]),
             "usedBytes": sum((b.get("sizeBytes") or 0) + (b.get("archiveSizeBytes") or 0) for b in items)}
 
 
