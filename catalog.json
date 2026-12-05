@@ -8,7 +8,7 @@
       "summary": "Copies your server's backups to another place, every night.",
       "category": "Maintenance",
       "folder": "maintenance/offsite-backup",
-      "commit": "98b9489d4125922db749978440631df46c4b6764",
+      "commit": "1feae65e8f979724565be76056c866c2e8fb8e1c",
       "minServerVersion": "0.2.220",
       "permissions": [
         "backups:read",
@@ -31,7 +31,7 @@
       "summary": "Checks your websites on a schedule and alerts you by email or webhook when one is down or its certificate is about to expire.",
       "category": "Monitoring",
       "folder": "maintenance/website-monitor",
-      "commit": "98b9489d4125922db749978440631df46c4b6764",
+      "commit": "1feae65e8f979724565be76056c866c2e8fb8e1c",
       "minServerVersion": "0.2.31",
       "permissions": [
         "notify:email"
@@ -50,7 +50,7 @@
       "summary": "Live stats, alerts and one-click maintenance for this server.",
       "category": "Monitoring",
       "folder": "maintenance/server-console",
-      "commit": "98b9489d4125922db749978440631df46c4b6764",
+      "commit": "1feae65e8f979724565be76056c866c2e8fb8e1c",
       "minServerVersion": "0.2.173",
       "permissions": [
         "server:read",
@@ -101,7 +101,7 @@
       "summary": "Shows who fail2ban has banned on this server, and why, on its own page and a Home card.",
       "category": "Monitoring",
       "folder": "maintenance/gate-keeper",
-      "commit": "ff4f275169373b4087ba0d816c3dde34184a6032",
+      "commit": "32a23d1c471de4397fb591445b13160827a73cfd",
       "minServerVersion": "0.2.167",
       "permissions": [
         "security:read"
@@ -122,7 +122,7 @@
       "summary": "Gives each of your jobs a check-in URL and alerts you by email or webhook when a check-in is missed.",
       "category": "Monitoring",
       "folder": "maintenance/heartbeat",
-      "commit": "98b9489d4125922db749978440631df46c4b6764",
+      "commit": "1feae65e8f979724565be76056c866c2e8fb8e1c",
       "minServerVersion": "0.2.31",
       "permissions": [
         "notify:email"
@@ -141,7 +141,7 @@
       "summary": "Turns a machine that only has an Automaton Runner into a GitHub Actions agent machine, with no SSH.",
       "category": "Maintenance",
       "folder": "maintenance/agent-keeper",
-      "commit": "98b9489d4125922db749978440631df46c4b6764",
+      "commit": "1feae65e8f979724565be76056c866c2e8fb8e1c",
       "minServerVersion": "0.2.180",
       "permissions": [
         "runner:host-exec"
@@ -160,7 +160,7 @@
       "summary": "An optional page of the apps people can install from the catalogs you choose, public or sign-in only.",
       "category": "Maintenance",
       "folder": "maintenance/shelf-keeper",
-      "commit": "98b9489d4125922db749978440631df46c4b6764",
+      "commit": "1feae65e8f979724565be76056c866c2e8fb8e1c",
       "minServerVersion": "0.2.180",
       "permissions": [],
       "icon": "icon.svg",
@@ -177,7 +177,7 @@
       "summary": "Shows the current release, past releases with notes and verification, daily reports and lessons, and emails the daily report.",
       "category": "Maintenance",
       "folder": "maintenance/release-keeper",
-      "commit": "98b9489d4125922db749978440631df46c4b6764",
+      "commit": "1feae65e8f979724565be76056c866c2e8fb8e1c",
       "minServerVersion": "0.2.180",
       "permissions": [
         "notify:email"
@@ -196,7 +196,7 @@
       "summary": "Your own branded page of the apps your server publishes, public or sign-in only.",
       "category": "Publishing",
       "folder": "publishing/front-keeper",
-      "commit": "98b9489d4125922db749978440631df46c4b6764",
+      "commit": "1feae65e8f979724565be76056c866c2e8fb8e1c",
       "minServerVersion": "0.2.180",
       "permissions": [],
       "icon": "icon.svg",
