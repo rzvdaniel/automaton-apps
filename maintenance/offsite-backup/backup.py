@@ -31,7 +31,7 @@ class Settings:
 def call(settings: Settings, method: str, path: str, viewer_token: str | None = None, timeout: float = 30, opener=None,
          body: dict | None = None, permission: str = "backups:run"):
     """Calls one fixed endpoint. Returns (status, data, message); status is ok, forbidden, not_found, conflict,
-    invalid, unavailable, no_key, not_configured or error."""
+    unavailable, no_key, not_configured or error."""
     if not settings.api_base_url:
         return "not_configured", None, "The server address (AUTOMATON_API_URL) is not set."
     if not settings.api_key:
