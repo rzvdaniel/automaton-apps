@@ -8,7 +8,7 @@
       "summary": "Copies your server's backups to another place, every night.",
       "category": "Maintenance",
       "folder": "maintenance/offsite-backup",
-      "commit": "21098d9f9695053ac4ecac3c76d600b4453f4b92",
+      "commit": "27670487cfc469a584ecd6e38b9ba7da781f1c2d",
       "minServerVersion": "0.2.126",
       "permissions": [
         "backups:read",
