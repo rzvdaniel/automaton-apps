@@ -67,3 +67,25 @@ class NonAdministratorTests(unittest.TestCase):
         with mock.patch.object(backup, "backups", return_value=("ok", data, None)):
             self.assertIsNone(self.get("/api/state", "member")[1]["data"]["settings"])
             self.assertEqual(self.get("/api/state", "administrator")[1]["data"]["settings"], {"keep": 7})
+
+    def test_app_restore_is_refused_for_everyone_but_system_administrators(self):
+        body = {"backup": "automaton-20261205T030512Z", "app": "11111111-1111-4111-8111-111111111111"}
+        with mock.patch.object(backup, "call") as call:
+            for role in ("member", "viewer", ""):
+                self.assertEqual(self.get("/api/restore", role)[0], 403)
+                self.assertEqual(self.post("/api/restore", role, body), 403)
+            self.assertEqual(self.post("/api/restore", "administrator", body, token=None), 403)
+            self.assertEqual(self.post("/api/restore", "administrator", body, header=""), 404)
+            call.assert_not_called()
+
+    def test_app_restore_carries_the_viewers_sign_in(self):
+        body = {"backup": "automaton-20261205T030512Z", "app": "pdf-summarizer"}
+        with mock.patch.object(backup, "call", return_value=("ok", {}, None)) as call:
+            self.assertEqual(self.post("/api/restore", "administrator", body), 200)
+            self.assertEqual(call.call_args.args[1:4], ("POST", "/api/Install/backups/restore-app", "tok"))
+            self.assertEqual(call.call_args.kwargs["body"], body)
+
+    def test_a_server_refusal_stays_a_403(self):
+        body = {"backup": "automaton-20261205T030512Z", "app": "pdf-summarizer"}
+        with mock.patch.object(backup, "call", return_value=("forbidden", None, "no")):
+            self.assertEqual(self.post("/api/restore", "administrator", body), 403)

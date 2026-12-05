@@ -10,7 +10,13 @@
 <style>
 .restore-cmd { flex: 1; min-width: 0; margin: 0; padding: 10px 12px; background: var(--surface-2, rgba(127,127,127,.12)); border: 1px solid var(--border); border-radius: 8px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
 .cmd { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; }
-#card, #settings, #copies, #steps > .a-card { margin-bottom: 16px; }
+.combo { position: relative; }
+.combo > .a-btn { width: 100%; justify-content: space-between; }
+.combo__pop { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 8px; margin-top: 4px; }
+.combo__list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 220px; overflow: auto; }
+.combo__list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px; border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
+.combo__list li.is-active { background: var(--surface-2); outline: 1px solid var(--border); }
+#apprestore, #appsteps > .a-card, #card, #settings, #copies, #steps > .a-card { margin-bottom: 16px; }
 .settings-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
 .row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .copy-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--border); }
@@ -36,10 +42,13 @@ code { overflow-wrap: anywhere; }
 <main class="a-page">
   <div class="a-card" id="card"><p class="a-empty">Loading</p></div>
   <div class="a-card" id="settings" hidden></div>
+  <div class="a-card" id="apprestore" hidden></div>
+  <div id="appsteps" hidden></div>
   <div class="a-card" id="copies" hidden></div>
   <div id="steps" hidden></div>
   <p class="a-footer">The copy is uploaded by the Off-site backup Action, which checks every 15 minutes.</p>
 </main>
 <script src="backup.js"></script>
+<script src="restore.js"></script>
 </body>
 </html>

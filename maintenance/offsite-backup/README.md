@@ -1,6 +1,6 @@
 # Backup Warden
 
-Copies your server's backups to another place, every night. An Automaton app (an Action plus a small page) that copies the newest encrypted server backup to S3-compatible storage. It requests `backups:read`, `backups:run` (start a server backup) and `notify:email`; it cannot read the server's private backup key or unencrypted backup folders.
+Copies your server's backups to another place, every night. An Automaton app (an Action plus a small page) that copies the newest encrypted server backup to S3-compatible storage. It requests `backups:read`, `backups:run` (start a server backup), `backups:restore` (restore one app), `apps:read-status` (app names) and `notify:email`; it cannot read the server's private backup key or unencrypted backup folders.
 
 **Needs an Automaton server.** Backup Warden manages this server's backups through the Automaton API and its `backups:*` permissions, so it only works as an app installed on Automaton; it does not run on its own.
 
@@ -10,8 +10,12 @@ Install the app from the store page in Studio (**Install on your server**). The 
 
 - settings: `STALE_HOURS` (default 26), `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `API_BASE_URL` (this server's public API URL) and the optional `S3_PREFIX`, `RETENTION_DAYS` and `MIN_BACKUPS`;
 - secrets: `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`, and optionally `WEBHOOK_URL` and `CHECKIN_URL`;
-- approval of the `backups:read`, `backups:run` and `notify:email` permissions (a system administrator approves them);
+- approval of the `backups:read`, `backups:run`, `backups:restore`, `apps:read-status` and `notify:email` permissions (a system administrator approves them);
 - the schedules: the Action checks every 15 minutes and uploads any new copy, so the off-site copy follows the server's nightly backup within 15 minutes (you can skip the schedule and run it by hand). A second schedule, **Off-site freshness check**, runs hourly (see below).
+
+## Restore one app
+
+Needs Automaton 0.2.220 or newer. On a backup still on the server, a system administrator presses **Restore one app**, picks the app and types its name. Everything that app saved after the backup is lost; the server takes a safety backup first. The database and the rest of the server are not touched. Without `apps:read-status` the list shows app IDs.
 
 ## Nightly backup settings
 
@@ -62,7 +66,7 @@ aws s3 cp --endpoint-url 'https://...' 's3://<bucket>/automaton/<server host>/<a
 sudo bash /opt/automaton-server/restore.sh --archive ./automaton-YYYYMMDDTHHMMSSZ.tar.age --key /path/to/backup-key
 ```
 
-The page never shows the backup key or any storage key, and nobody but an administrator can read the list (the app answers 403). The app does not restore anything itself. The page reads the bucket with the app's own storage secrets, so a storage error there names the setting to check.
+The page never shows the backup key or any storage key, and nobody but an administrator can read the list (the app answers 403). Off-site copies are restored with these commands, not by the app. The page reads the bucket with the app's own storage secrets, so a storage error there names the setting to check.
 
 ## Restore drill
 

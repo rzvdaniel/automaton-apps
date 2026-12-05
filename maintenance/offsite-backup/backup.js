@@ -41,6 +41,7 @@
       html += '<p class="a-hint">Only a system administrator can start a backup.</p>';
     }
     card.innerHTML = html;
+    document.dispatchEvent(new CustomEvent('warden:viewer', { detail: admin }));
     saved = admin && body.status === 'ok' && data ? data.settings : null;
     renderSettings();
     if (admin && !copiesLoaded) { copiesLoaded = true; loadCopies(); }
@@ -159,10 +160,11 @@
     var match = /^#restore\/(.+)$/.exec(location.hash);
     var show = !!match && admin && copyList.length > 0;
     steps.hidden = !show;
-    card.hidden = copies.hidden = show;
-    settingsCard.hidden = show || !saved;
+    var restoring = location.hash.indexOf('#restore-app/') === 0 && admin;
+    card.hidden = copies.hidden = show || restoring;
+    settingsCard.hidden = show || restoring || !saved;
     if (show) renderSteps(decodeURIComponent(match[1]));
-    else if (admin && copyList.length) copies.hidden = false;
+    else if (!restoring && admin && copyList.length) copies.hidden = false;
     window.scrollTo(0, 0);
   }
 

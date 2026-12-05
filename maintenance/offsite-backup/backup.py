@@ -11,6 +11,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 USER_AGENT = "Automaton-Offsite-Backup"
 MINIMUM_KEEP, MAXIMUM_KEEP = 3, 365
 TIME = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
+BACKUP_NAME = re.compile(r"automaton-[0-9]{8}T[0-9]{6}Z")
+APP_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}")
 STATUS = {400: "invalid", 403: "forbidden", 404: "not_found", 409: "conflict", 503: "unavailable"}
 
 
@@ -93,6 +95,37 @@ def save_settings(settings: Settings, viewer_token: str | None, keep, time, **kw
     status, data, message = call(settings, "PUT", "/api/Install/backups/settings", viewer_token, body={"keep": keep, "time": time}, **kwargs)
     if status == "not_found":
         message = "This server cannot change backup settings from an app. Update the server."
+    return status, data, message
+
+
+def restorable(settings: Settings, **kwargs):
+    """The backups still on the server with the apps each holds, and the last app restore."""
+    status, data, message = call(settings, "GET", "/api/Install/backups", **kwargs)
+    # Servers without the app restore (rzvdaniel/automaton#2201) do not send appRestore at all.
+    if status != "ok" or not isinstance(data, dict) or "appRestore" not in data:
+        return status, None, message
+    names_status, listed, _ = call(settings, "GET", "/api/apps/status", permission="apps:read-status", **kwargs)
+    names = {str(a.get("id")): str(a.get("name")) for a in listed if isinstance(a, dict) and a.get("name")} if names_status == "ok" and isinstance(listed, list) else {}
+    found = []
+    for item in data.get("backups") or []:
+        apps = [{"id": a["id"], "name": names.get(a["id"]) or a["id"], "sizeBytes": a.get("sizeBytes") or 0}
+                for a in (item.get("apps") or []) if isinstance(a, dict) and APP_ID.fullmatch(str(a.get("id")))]
+        if apps and BACKUP_NAME.fullmatch(str(item.get("name"))):
+            found.append({"name": item["name"], "createdAt": item.get("createdAt"), "apps": sorted(apps, key=lambda a: a["name"].lower())})
+    found.sort(key=lambda b: b["name"], reverse=True)
+    return "ok", {"backups": found, "last": data.get("appRestore"), "namesMissing": names_status != "ok"}, None
+
+
+def restore_app(settings: Settings, viewer_token: str | None, backup, app, **kwargs):
+    """Asks the server to restore one app's data from a backup it still has (permission backups:restore)."""
+    if not viewer_token:
+        return "forbidden", None, "Only a system administrator can do this, and an administrator must approve backups:restore for this app."
+    if not isinstance(backup, str) or not BACKUP_NAME.fullmatch(backup) or not isinstance(app, str) or not APP_ID.fullmatch(app):
+        return "invalid", None, "Choose a backup that is still on the server and an app that backup holds data for."
+    status, data, message = call(settings, "POST", "/api/Install/backups/restore-app", viewer_token,
+                                 body={"backup": backup, "app": app}, permission="backups:restore", **kwargs)
+    if status == "not_found":
+        message = "This server cannot restore one app from an app. Update the server."
     return status, data, message
 
 
