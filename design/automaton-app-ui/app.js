@@ -1,4 +1,4 @@
-/* Automaton app UI kit 2.2.0 - https://github.com/rzvdaniel/automaton-apps/tree/main/design/automaton-app-ui
+/* Automaton app UI kit 2.3.0 - https://github.com/rzvdaniel/automaton-apps/tree/main/design/automaton-app-ui
    Copied into each app as ui/app.js. Do not edit a copy: change the kit and copy it again. */
 (function () {
   "use strict";
@@ -129,8 +129,52 @@
       label + ": latest " + Math.round(last * 10) / 10 + '"><path class="a-spark__area" d="' + area + '"/><path class="a-spark__line" d="' + line + '"/></svg>';
   }
 
+  function selectionCopy(text) {
+    var area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    area.setSelectionRange(0, text.length);
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    area.remove();
+    return ok;
+  }
+
+  // Studio before rzvdaniel/automaton#2203 gives the app frame no clipboard permission, so fall back to the selection copy.
+  function copyText(text, done) {
+    var fallback = function () { done(selectionCopy(text)); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done(true); }, fallback);
+    else fallback();
+  }
+
+  function copyBox(text) {
+    return '<button type="button" class="a-copy" data-copy="' + escapeHtml(text) + '"><span class="a-copy__label" role="status" aria-live="polite">Click to copy</span>' +
+      '<code class="a-copy__text">' + escapeHtml(text) + "</code></button>";
+  }
+
+  var pressedAt = null;
+  document.addEventListener("mousedown", function (event) { pressedAt = { x: event.clientX, y: event.clientY }; });
+
+  document.addEventListener("click", function (event) {
+    var box = event.target.closest && event.target.closest("[data-copy]");
+    if (!box) return;
+    // A button keeps an earlier selection on click, so only the pointer movement tells a drag from a click.
+    if (event.detail && pressedAt && Math.abs(event.clientX - pressedAt.x) + Math.abs(event.clientY - pressedAt.y) > 4) return;
+    var label = box.querySelector(".a-copy__label");
+    copyText(box.getAttribute("data-copy"), function (ok) {
+      if (!label) return;
+      label.textContent = ok ? "Copied" : "Copy failed";
+      clearTimeout(box.copyTimer);
+      box.copyTimer = setTimeout(function () { label.textContent = "Click to copy"; }, 2000);
+    });
+  });
+
   window.AutomatonUI = {
-    version: "2.1.0",
+    version: "2.3.0",
     applyTheme: applyTheme,
     bindThemeToggle: bindThemeToggle,
     relativeTime: relativeTime,
@@ -138,7 +182,9 @@
     formatBytes: formatBytes,
     formatDuration: formatDuration,
     escapeHtml: escapeHtml,
-    sparkline: sparkline
+    sparkline: sparkline,
+    copyText: copyText,
+    copyBox: copyBox
   };
 
   // Apply a saved theme before the first paint when this script is loaded in <head>.
