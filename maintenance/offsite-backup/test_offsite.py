@@ -83,3 +83,35 @@ class TestApiBaseOnly(unittest.TestCase):
         env = {k: v for k, v in ENV.items() if k != "API_BASE_URL"}
         env["AUTOMATON_API_URL"] = "http://internal:8080"
         self.assertNotIn("internal", offsite.Config(env).prefix)
+
+
+class OffsiteStateTests(unittest.TestCase):
+    NOW = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
+    NEWEST = {"name": "automaton-20261205T114000Z", "createdAt": "2026-12-05T11:40:00+00:00"}
+    OLD_COPY = {"name": "automaton-20261204T030000Z.tar.age", "createdAt": "2026-12-04T03:00:00+00:00"}
+
+    def state(self, newest=NEWEST, copies=(), checkin=None, now=NOW):
+        return offsite.offsite_state(newest, None if copies is None else list(copies), checkin, now)
+
+    def test_up_to_date_when_the_newest_backup_is_in_the_bucket(self):
+        copy = {"name": "automaton-20261205T114000Z.tar.age", "createdAt": "2026-12-05T11:41:00+00:00"}
+        self.assertEqual(self.state(copies=[copy, self.OLD_COPY]), {"state": "up_to_date", "at": "2026-12-05T11:41:00+00:00", "message": ""})
+
+    def test_waiting_to_upload_for_30_minutes_after_the_backup(self):
+        self.assertEqual(self.state(copies=[self.OLD_COPY])["state"], "waiting")
+        self.assertEqual(self.state(copies=[], now=datetime(2026, 12, 5, 12, 10, tzinfo=timezone.utc))["state"], "waiting")
+
+    def test_behind_when_not_uploaded_and_older_than_30_minutes(self):
+        self.assertEqual(self.state(copies=[self.OLD_COPY], now=datetime(2026, 12, 5, 12, 11, tzinfo=timezone.utc))["state"], "behind")
+
+    def test_a_failed_checkin_wins_and_keeps_its_reason(self):
+        checkin = {"at": "2026-12-05T11:50:00+00:00", "ok": False, "message": "the address answered HTTP 500"}
+        self.assertEqual(self.state(copies=[self.OLD_COPY], checkin=checkin), {"state": "failed", "at": checkin["at"], "message": checkin["message"]})
+
+    def test_a_good_checkin_alone_never_says_up_to_date(self):
+        checkin = {"at": "2026-12-05T11:50:00+00:00", "ok": True, "message": ""}
+        self.assertEqual(self.state(copies=[self.OLD_COPY], checkin=checkin)["state"], "waiting")
+
+    def test_no_backup_and_unreadable_bucket(self):
+        self.assertEqual(self.state(newest=None)["state"], "none")
+        self.assertEqual(self.state(copies=None)["state"], "unknown")
