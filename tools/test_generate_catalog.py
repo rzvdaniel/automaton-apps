@@ -18,7 +18,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_permissions_come_from_the_manifest(self):
         app = next(a for a in g.build()["apps"] if a["id"] == "offsite-backup")
-        self.assertEqual(app["permissions"], ["backups:read", "backups:run", "notify:email"])
+        self.assertEqual(app["permissions"], ["backups:read", "backups:run", "backups:restore", "apps:read-status", "notify:email"])
 
     def test_only_flagged_apps_are_recommended(self):
         apps = {a["id"]: a for a in g.build()["apps"]}
