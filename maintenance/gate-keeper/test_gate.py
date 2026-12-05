@@ -162,7 +162,7 @@ class CardTests(unittest.TestCase):
             self.assertNotIn(secret, text)
         self.assertEqual(card["blocks"][0]["items"][0], {"label": "Banned now", "value": 2, "tone": "info"})
         self.assertEqual(card["blocks"][1]["rows"][0], {"text": "sshd", "note": "1 now, 12 in 24 h"})
-        self.assertEqual(card["blocks"][-1]["items"], [{"label": "Open", "path": "/"}])
+        self.assertFalse(any(b["type"] == "buttons" for b in card["blocks"]))
 
     def test_empty_not_running_unreported_and_waiting(self):
         quiet = payload()

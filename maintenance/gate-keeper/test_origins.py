@@ -55,6 +55,9 @@ class HistoryAndOriginsTests(unittest.TestCase):
             1775000000.0,
         )
         card = gate.build_card(state)
-        facts = [b for b in card["blocks"] if b["type"] == "fact"]
-        self.assertEqual(len(facts), 1)
-        self.assertIn("US (1)", facts[0]["value"])
+        charts = [b for b in card["blocks"] if b["type"] == "chart"]
+        self.assertEqual(len(charts), 1)
+        self.assertEqual(charts[0]["kind"], "bar")
+        self.assertEqual(charts[0]["labels"], ["US"])
+        self.assertEqual(charts[0]["series"][0]["values"], [1])
+        self.assertFalse(any(b["type"] == "buttons" for b in card["blocks"]))

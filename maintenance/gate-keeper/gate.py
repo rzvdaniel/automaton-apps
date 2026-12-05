@@ -201,10 +201,15 @@ def build_card(state: dict) -> dict:
         {"label": "Last hour", "value": total["lastHour"]}, {"label": "Last 24 h", "value": total["last24Hours"]}]}]
     origins = (state.get("origins") or {}).get("day") or (state.get("origins") or {}).get("now") or []
     if origins:
-        top = ", ".join(f"{o['code']} ({o['count']})" for o in origins[:4])
-        blocks.append({"type": "fact", "label": "Top origins (24 h)", "value": top[:120]})
+        top = origins[:6]
+        blocks.append({
+            "type": "chart",
+            "kind": "bar",
+            "title": "Top origins, 24 h",
+            "labels": [o["code"] for o in top],
+            "series": [{"name": "Bans", "tone": "warning", "values": [o["count"] for o in top]}],
+        })
     if jails:
         blocks.append({"type": "list", "rows": [{"text": j["name"][:120], "note": f"{j['banned']} now, {j['last24Hours']} in 24 h"} for j in jails[:5]]})
-    blocks.append(buttons)
     return {"status": f"{total['banned']} {'address' if total['banned'] == 1 else 'addresses'} banned" if total["banned"] else "No active bans",
             "tone": "ok", "detail": "Fail2ban is running." if state.get("running") else "Fail2ban status unknown.", "blocks": blocks}
