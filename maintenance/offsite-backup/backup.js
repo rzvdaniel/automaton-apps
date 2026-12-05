@@ -13,13 +13,16 @@
   var copyList = [];
   var admin = false;
 
+  var SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
   function when(value) {
-    return value ? new Date(value).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'never';
+    if (!value) return 'never';
+    var iso = new Date(value).toISOString();
+    return Number(iso.slice(8, 10)) + ' ' + SHORT_MONTHS[Number(iso.slice(5, 7)) - 1] + ' ' + iso.slice(0, 4) + ', ' + iso.slice(11, 16) + ' UTC';
   }
 
   function esc(text) { return ui.escapeHtml(String(text)); }
 
-  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var PRESS = 'Press Back up now and send off-site';
 
   function tile(label, value, hint, kind) {
@@ -40,12 +43,13 @@
   }
 
   function tiles(data, state, checkin) {
-    var made = data.lastSuccessAt ? new Date(data.lastSuccessAt).toISOString() : '';
-    var last = made
-      ? tile('Last backup', made.slice(11, 16) + ' UTC', Number(made.slice(8, 10)) + ' ' + MONTHS[Number(made.slice(5, 7)) - 1] + ' ' + made.slice(0, 4) + (data.newest ? ' · ' + ui.formatBytes(data.newest.sizeBytes || 0) : ''))
+    var last = data.lastSuccessAt
+      ? tile('Last backup', when(data.lastSuccessAt), data.newest ? ui.formatBytes(data.newest.sizeBytes || 0) : '')
       : tile('Last backup', 'Never', PRESS);
     var next = data.settings && data.settings.nextRunAt ? 'Next backup ' + when(data.settings.nextRunAt) : '';
-    return '<div class="a-stats a-stats--tiles">' + last + offsiteTile(state, checkin) + tile('Kept on the server', data.count, next) + '</div>';
+    var safety = data.safetyCount ? data.safetyCount + ' safety backup' + (data.safetyCount === 1 ? '' : 's') + ' besides' : '';
+    var hint = [next, safety].filter(Boolean).join(' · ');
+    return '<div class="a-stats a-stats--tiles">' + last + offsiteTile(state, checkin) + tile('Kept on the server', data.count, hint) + '</div>';
   }
 
   function render(body) {
@@ -89,8 +93,8 @@
         '<label class="a-field"><span class="a-label">Backups kept</span><input class="a-input" id="keep" type="number" inputmode="numeric" min="3" max="365" step="1" value="' + esc(saved.keep) + '"></label>' +
         '<label class="a-field"><span class="a-label">Nightly time (UTC)</span><input class="a-input" id="time" type="time" value="' + esc(saved.time) + '"></label>' +
         '<button class="a-btn" type="submit" id="save">Save</button></div>' +
-        '<dl class="a-kv"><dt>Next run</dt><dd>' + esc(saved.nextRunAt ? when(saved.nextRunAt) : 'not scheduled') + '</dd>' +
-        '<dt>Disk space used</dt><dd id="disk"></dd></dl>' +
+        '<div class="a-stats a-stats--tiles">' + tile('Next run', saved.nextRunAt ? when(saved.nextRunAt) : 'Not scheduled') +
+        '<div class="a-stat"><div class="a-stat__label">Disk space used</div><div class="a-stat__value" id="disk"></div><div class="a-stat__hint" id="disk-hint"></div></div></div>' +
         '<p class="a-note a-note--warning" id="lowering" hidden></p>' +
         '<p class="a-hint">The backup starts within an hour after this time. Changing the time can fire one off-site freshness alert (STALE_HOURS).</p>' +
         (settingsNotice ? '<p class="a-note" role="status">' + esc(settingsNotice) + '</p>' : '') + '</form>';
@@ -102,9 +106,10 @@
   function previewSettings() {
     var keep = Number(document.getElementById('keep').value);
     var valid = Number.isInteger(keep) && keep >= 3 && keep <= 365;
-    var disk = 'about ' + ui.formatBytes(saved.usedBytes);
-    if (valid && saved.count && keep !== saved.keep) disk += ', about ' + ui.formatBytes(Math.round(saved.usedBytes / saved.count * keep)) + ' with ' + keep + ' kept';
-    document.getElementById('disk').textContent = disk;
+    var hint = '';
+    if (valid && saved.count && keep !== saved.keep) hint = 'About ' + ui.formatBytes(Math.round(saved.usedBytes / saved.count * keep)) + ' with ' + keep + ' kept';
+    document.getElementById('disk').textContent = ui.formatBytes(saved.usedBytes);
+    document.getElementById('disk-hint').textContent = hint;
     var removed = valid && keep < saved.keep ? Math.max(0, saved.count + 1 - keep) : 0;
     var warning = document.getElementById('lowering');
     warning.hidden = !removed;

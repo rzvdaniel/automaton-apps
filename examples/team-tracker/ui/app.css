@@ -325,6 +325,8 @@ body:has(.a-foot) { min-height: 100vh; display: flex; flex-direction: column; }
 
 @media (max-width: 640px) {
   .a-topbar { padding: 0 12px; }
+  .a-topbar__inner { padding-top: 12px; row-gap: 8px; }
+  .a-topbar .a-header__actions { width: auto; margin-left: auto; }
   .a-topbar .a-tabs { order: 3; flex: 1 1 100%; }
   .a-tab { min-height: 44px; display: inline-flex; align-items: center; }
   .a-page { padding: 14px 12px 40px; }

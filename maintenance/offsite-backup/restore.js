@@ -12,7 +12,11 @@
   var timer = null;
 
   function esc(text) { return ui.escapeHtml(String(text)); }
-  function when(value) { return value ? new Date(value).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'unknown'; }
+  function when(value) {
+    if (!value) return 'unknown';
+    var iso = new Date(value).toISOString();
+    return Number(iso.slice(8, 10)) + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(iso.slice(5, 7)) - 1] + ' ' + iso.slice(0, 4) + ', ' + iso.slice(11, 16) + ' UTC';
+  }
   function byId(id) { return document.getElementById(id); }
   function backupNamed(name) { return data.backups.filter(function (b) { return b.name === name; })[0]; }
 
