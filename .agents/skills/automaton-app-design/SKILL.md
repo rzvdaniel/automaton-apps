@@ -18,6 +18,17 @@ Colours, status rules and the mark: `design/THEME.md` (open `design/theme.html` 
 4. **Colours** come from the tokens; never hard-code a colour in an app. Status uses the kit pills (`a-pill--ok`, `--warning`, `--critical`, `--running`, plain `a-pill` for unknown), which follow "Status colours and history" below.
 5. **Escape** every dynamic value before it goes into `innerHTML` (`AutomatonUI.escapeHtml`).
 
+## Page layout (owner, 2026-12-05)
+
+Games and wallpapers are exempt.
+
+- **Tabs.** Split a page into tabs (`a-tabs`, `a-tab`, `a-panel` in the top bar) when it holds different jobs or is much longer than one screen. A simple app stays on one page.
+- **Alignment.** Header content lines up with the page's content column (`a-topbar__inner` and `a-page` share one width).
+- **Headline values** are stat tiles (`a-stats--tiles`), not label and value rows across a wide card.
+- **Actions.** A card's main action sits at the top right of the card head; a Save button sits next to its fields.
+- **Footer.** Every app page ends with `a-foot`: the mark with "Built with Automaton" (https://automaton.monster) and the GitHub icon with "Source on GitHub" linking to the app's own folder; both open in a new tab.
+- **Waiting for data** says what to do ("Press Back up now and send off-site").
+
 ## Status colours and history (owner, 2026-11-21)
 
 The Studio Home language. It applies to the system look (`data-look="system"`); default-look apps follow the same rules with their own `--accent` in place of orange; games are exempt.

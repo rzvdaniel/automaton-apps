@@ -19,28 +19,56 @@
 
   function esc(text) { return ui.escapeHtml(String(text)); }
 
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var PRESS = 'Press Back up now and send off-site';
+
+  function tile(label, value, hint, kind) {
+    return '<div class="a-stat' + (kind ? ' a-stat--' + kind : '') + '"><div class="a-stat__label">' + esc(label) + '</div><div class="a-stat__value">' + esc(value) + '</div>' +
+      (hint ? '<div class="a-stat__hint">' + esc(hint) + '</div>' : '') + '</div>';
+  }
+
+  function offsiteTile(state, checkin) {
+    var checked = checkin && checkin.at ? 'Checked ' + when(checkin.at) : '';
+    if (!admin) return tile('Off-site copy', 'Administrators only', '');
+    if (!state) return tile('Off-site copy', 'Unknown', checked);
+    if (state.state === 'up_to_date') return tile('Off-site copy', 'Up to date', 'Copied ' + when(state.at) + (checked ? ' · ' + checked : ''));
+    if (state.state === 'waiting') return tile('Off-site copy', 'Waiting to upload', 'The new backup is sent within 15 minutes');
+    if (state.state === 'behind') return tile('Off-site copy', 'Behind', 'The newest backup is not in the bucket yet' + (checked ? ' · ' + checked : ''), 'warning');
+    if (state.state === 'failed') return tile('Off-site copy', 'Check-in failed', when(state.at) + (state.message ? ': ' + state.message : ''), 'warning');
+    if (state.state === 'none') return tile('Off-site copy', 'No backup yet', PRESS);
+    return tile('Off-site copy', 'Unknown', state.message || checked);
+  }
+
+  function tiles(data, state, checkin) {
+    var made = data.lastSuccessAt ? new Date(data.lastSuccessAt).toISOString() : '';
+    var last = made
+      ? tile('Last backup', made.slice(11, 16) + ' UTC', Number(made.slice(8, 10)) + ' ' + MONTHS[Number(made.slice(5, 7)) - 1] + ' ' + made.slice(0, 4) + (data.newest ? ' · ' + ui.formatBytes(data.newest.sizeBytes || 0) : ''))
+      : tile('Last backup', 'Never', PRESS);
+    var next = data.settings && data.settings.nextRunAt ? 'Next backup ' + when(data.settings.nextRunAt) : '';
+    return '<div class="a-stats a-stats--tiles">' + last + offsiteTile(state, checkin) + tile('Kept on the server', data.count, next) + '</div>';
+  }
+
   function render(body) {
     var data = body.data;
     admin = !!body.administrator;
-    var html = '<div class="a-card__head"><h2 class="a-card__title">Backup health</h2></div>';
+    var html = '<div class="a-card__head"><h2 class="a-card__title">Backup health</h2>' +
+      (admin ? '<button class="a-btn a-btn--primary" type="button" id="run"' + (busy ? ' disabled' : '') + '>Back up now and send off-site</button>' : '') + '</div>';
     if (body.status !== 'ok' || !data) {
       html += '<div class="a-waiting"><p>' + esc(body.message || 'The backups could not be read.') + '</p>' +
         '<p>An administrator approves backups:read and backups:run on this app\'s page in Studio.</p></div>';
     } else {
-      var checkin = body.checkin;
-      var offsite = checkin ? (checkin.ok ? 'Up to date, last check-in ' + when(checkin.at) : 'Check-in failed ' + when(checkin.at) + ': ' + checkin.message) : (admin ? 'No check-in yet' : 'Visible to administrators');
-      html += '<dl class="a-kv"><dt>Last backup</dt><dd>' + esc(when(data.lastSuccessAt)) + (data.newest ? ', ' + esc(ui.formatBytes(data.newest.sizeBytes || 0)) : '') + '</dd>' +
-        '<dt>Off-site copy</dt><dd>' + esc(offsite) + '</dd>' +
-        '<dt>Kept on the server</dt><dd>' + esc(data.count) + '</dd></dl>';
+      html += tiles(data, body.offsite, body.checkin);
+      if (data.warnings && data.warnings.length) {
+        html += '<div class="a-banner a-banner--warning"><p class="a-banner__title">Backup warnings</p><ul>' + data.warnings.map(function (w) {
+          return '<li>' + (w.app ? '<strong>' + esc(w.app) + '</strong>' + (w.message ? ': ' : '') : '') + esc(w.message) + '</li>';
+        }).join('') + '</ul></div>';
+      }
       if (data.lastError) html += '<p class="a-note a-note--warning">' + esc(data.lastError) + '</p>';
     }
     if (notice) html += '<p class="a-note" role="status">' + esc(notice) + '</p>';
-    if (admin) {
-      html += '<div class="a-card__foot"><button class="a-btn a-btn--primary" type="button" id="run"' + (busy ? ' disabled' : '') + '>Back up now and send off-site</button></div>';
-    } else {
-      html += '<p class="a-hint">Only a system administrator can start a backup.</p>';
-    }
+    if (!admin) html += '<p class="a-hint">Only a system administrator can start a backup.</p>';
     card.innerHTML = html;
+    if (!admin) copies.innerHTML = '<div class="a-card__head"><h2 class="a-card__title">Backups</h2></div><p class="a-hint">Only a system administrator can see the backups.</p>';
     document.dispatchEvent(new CustomEvent('warden:viewer', { detail: admin }));
     saved = admin && body.status === 'ok' && data ? data.settings : null;
     renderSettings();
@@ -50,8 +78,8 @@
   }
 
   function renderSettings() {
-    if (!saved) { settingsCard.hidden = true; return; }
-    if (location.hash.indexOf('#restore') !== 0) settingsCard.hidden = false;
+    settingsCard.hidden = !saved;
+    if (!saved) return;
     if (settingsDirty && document.getElementById('keep')) return;
     var html = '<div class="a-card__head"><h2 class="a-card__title">Nightly backup settings</h2></div>';
     if (!saved.time) {
@@ -59,13 +87,13 @@
     } else {
       html += '<form class="a-form" id="settings-form" novalidate><div class="settings-fields">' +
         '<label class="a-field"><span class="a-label">Backups kept</span><input class="a-input" id="keep" type="number" inputmode="numeric" min="3" max="365" step="1" value="' + esc(saved.keep) + '"></label>' +
-        '<label class="a-field"><span class="a-label">Nightly time (UTC)</span><input class="a-input" id="time" type="time" value="' + esc(saved.time) + '"></label></div>' +
+        '<label class="a-field"><span class="a-label">Nightly time (UTC)</span><input class="a-input" id="time" type="time" value="' + esc(saved.time) + '"></label>' +
+        '<button class="a-btn" type="submit" id="save">Save</button></div>' +
         '<dl class="a-kv"><dt>Next run</dt><dd>' + esc(saved.nextRunAt ? when(saved.nextRunAt) : 'not scheduled') + '</dd>' +
         '<dt>Disk space used</dt><dd id="disk"></dd></dl>' +
         '<p class="a-note a-note--warning" id="lowering" hidden></p>' +
         '<p class="a-hint">The backup starts within an hour after this time. Changing the time can fire one off-site freshness alert (STALE_HOURS).</p>' +
-        (settingsNotice ? '<p class="a-note" role="status">' + esc(settingsNotice) + '</p>' : '') +
-        '<div><button class="a-btn a-btn--primary" type="submit" id="save">Save settings</button></div></form>';
+        (settingsNotice ? '<p class="a-note" role="status">' + esc(settingsNotice) + '</p>' : '') + '</form>';
     }
     settingsCard.innerHTML = html;
     if (saved.time) previewSettings();
@@ -109,7 +137,7 @@
     if (!note) {
       note = document.createElement('p');
       note.setAttribute('role', 'status');
-      form.insertBefore(note, form.lastChild);
+      form.appendChild(note);
     }
     note.className = 'a-note a-note--critical';
     note.textContent = settingsNotice;
@@ -120,12 +148,11 @@
   settingsCard.addEventListener('submit', saveSettings);
 
   function renderCopies(body) {
-    copies.hidden = false;
     var html = '<div class="a-card__head"><h2 class="a-card__title">Backups</h2></div>';
     if (body.status !== 'ok' || !body.data) {
       html += '<p class="a-note a-note--warning">' + esc(body.message || 'The copies could not be listed.') + '</p>';
     } else if (!body.data.length) {
-      html += '<p class="a-empty">No copy in the bucket yet. The next 15-minute check uploads one.</p>';
+      html += '<p class="a-empty">No copy in the bucket yet. Press Back up now and send off-site on Overview; the next 15-minute check uploads it.</p>';
     } else {
       copyList = body.data;
       html += '<p class="a-note a-note--warning">Restoring replaces current data. Anything saved since the backup is lost.</p>' +
@@ -146,27 +173,53 @@
 
   function renderSteps(name) {
     var copy = copyList.filter(function (c) { return c.name === name; })[0];
-    if (!copy) { steps.innerHTML = '<div class="a-card"><p class="a-empty">That backup was not found.</p><a class="a-btn" href="#">Back</a></div>'; return; }
+    if (!copy) { steps.innerHTML = '<div class="a-card"><p class="a-empty">That backup was not found.</p><a class="a-btn" href="#backups">Back</a></div>'; return; }
     steps.innerHTML = '<div class="a-card"><div class="a-card__head"><h2 class="a-card__title">Full restore steps, ' + esc(when(copy.createdAt)) + '</h2></div>' +
       '<div class="a-banner a-banner--critical"><p class="a-banner__title">This overwrites everything</p><p>The restore replaces the database, keys and all app data with this backup. Services are unavailable meanwhile, and anything saved since is lost.</p></div>' +
       '<h3>The backup is still on this server</h3><p>No download or backup key is needed. The server keeps only the newest backups, so an older one may be gone; then use the steps below.</p>' + cmd('sudo bash /opt/automaton-server/restore.sh ' + copy.name.replace(/\.tar\.age$/, '')) +
       '<h3>The server is lost</h3><p>Install Automaton on the new server, then download the off-site copy and restore it:</p>' + cmd(copy.download) + cmd(copy.restore) +
       '<p>The backup key is not stored in this app. Get it from your password manager and put it in a file on the new server. Check it with <code>age-keygen -y &lt;key file&gt;</code>.</p>' +
       '<p class="a-hint">Save these steps somewhere other than this server, for example with your password manager.</p>' +
-      '<div class="a-card__foot"><a class="a-btn" href="#">Back to backups</a></div></div>';
+      '<div class="a-card__foot"><a class="a-btn" href="#backups">Back to backups</a></div></div>';
+  }
+
+  var TABS = { overview: '#overview', backups: '#backups', restore: '#restore-app' };
+
+  function currentTab() {
+    var hash = location.hash;
+    if (hash.indexOf('#restore-app') === 0) return 'restore';
+    if (hash === '#backups' || hash.indexOf('#restore/') === 0) return 'backups';
+    return 'overview';
   }
 
   function route() {
+    var tab = currentTab();
+    Array.prototype.forEach.call(document.querySelectorAll('[role="tab"]'), function (button) {
+      var on = button.getAttribute('data-tab') === tab;
+      button.setAttribute('aria-selected', String(on));
+      button.tabIndex = on ? 0 : -1;
+      document.getElementById('panel-' + button.getAttribute('data-tab')).hidden = !on;
+    });
     var match = /^#restore\/(.+)$/.exec(location.hash);
     var show = !!match && admin && copyList.length > 0;
     steps.hidden = !show;
-    var restoring = location.hash.indexOf('#restore-app/') === 0 && admin;
-    card.hidden = copies.hidden = show || restoring;
-    settingsCard.hidden = show || restoring || !saved;
+    copies.hidden = show;
     if (show) renderSteps(decodeURIComponent(match[1]));
-    else if (!restoring && admin && copyList.length) copies.hidden = false;
     window.scrollTo(0, 0);
   }
+
+  document.querySelector('[role="tablist"]').addEventListener('click', function (event) {
+    var button = event.target.closest('[role="tab"]');
+    if (button) location.hash = TABS[button.getAttribute('data-tab')];
+  });
+  document.querySelector('[role="tablist"]').addEventListener('keydown', function (event) {
+    var names = Object.keys(TABS);
+    var step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    var next = names[(names.indexOf(currentTab()) + step + names.length) % names.length];
+    location.hash = TABS[next];
+    document.getElementById('tab-' + next).focus();
+  });
 
   // Studio shows the app in a frame without clipboard permission, where only the selection copy works.
   function selectionCopy(text) {
@@ -203,7 +256,7 @@
 
   function loadCopies() {
     return fetch('api/copies', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(renderCopies).then(route)
-      .catch(function () { copies.hidden = true; });
+      .catch(function () { copies.innerHTML = '<p class="a-note a-note--critical">The backups could not be listed.</p>'; });
   }
 
   function load() {
@@ -228,6 +281,7 @@
 
   window.addEventListener('hashchange', route);
   ui.bindThemeToggle();
+  route();
   load();
   setInterval(function () { if (!location.hash.startsWith('#restore/')) load(); }, 60000);
 })();

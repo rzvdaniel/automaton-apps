@@ -68,6 +68,24 @@ class NonAdministratorTests(unittest.TestCase):
             self.assertIsNone(self.get("/api/state", "member")[1]["data"]["settings"])
             self.assertEqual(self.get("/api/state", "administrator")[1]["data"]["settings"], {"keep": 7})
 
+    def test_warnings_and_the_offsite_state_are_only_for_administrators(self):
+        data = {"settings": None, "count": 1, "newest": {"name": "automaton-20261205T030000Z", "createdAt": "2026-12-05T03:00:00+00:00"},
+                "warnings": [{"app": "Blog", "message": "skipped"}]}
+        with mock.patch.object(backup, "backups", return_value=("ok", data, None)):
+            member = self.get("/api/state", "member")[1]
+            admin = self.get("/api/state", "administrator")[1]
+        self.assertEqual((member["data"]["warnings"], member["offsite"]), ([], None))
+        self.assertEqual(admin["data"]["warnings"], [{"app": "Blog", "message": "skipped"}])
+        self.assertIn(admin["offsite"]["state"], ("unknown", "behind", "waiting"))
+
+    def test_page_has_three_tabs_and_the_footer(self):
+        with open("index.html") as handle:
+            page = handle.read()
+        for tab in ("Overview", "Backups", "Restore one app"):
+            self.assertIn(">" + tab + "</button>", page)
+        self.assertIn("Built with Automaton", page)
+        self.assertIn("tree/main/maintenance/offsite-backup", page)
+
     def test_app_restore_is_refused_for_everyone_but_system_administrators(self):
         body = {"backup": "automaton-20261205T030512Z", "app": "11111111-1111-4111-8111-111111111111"}
         with mock.patch.object(backup, "call") as call:

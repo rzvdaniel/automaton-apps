@@ -90,3 +90,17 @@ class BackupTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WarningsTests(unittest.TestCase):
+    def read(self, extra):
+        opener = Opener(200, json.dumps({"backups": [{"name": "automaton-20261205T030000Z", "createdAt": "2026-12-05T03:00:00Z"}], **extra}).encode())
+        return backup.backups(SETTINGS, opener=opener)[1]
+
+    def test_warnings_name_the_app(self):
+        data = self.read({"warnings": [{"app": "Blog", "message": "its data could not be read"}, "plain text", 5]})
+        self.assertEqual(data["warnings"], [{"app": "Blog", "message": "its data could not be read"}, {"app": "", "message": "plain text"}])
+
+    def test_no_warnings_when_the_status_has_none(self):
+        self.assertEqual(self.read({})["warnings"], [])
+        self.assertEqual(self.read({"warnings": None})["warnings"], [])

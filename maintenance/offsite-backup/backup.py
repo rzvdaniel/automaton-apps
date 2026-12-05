@@ -73,9 +73,24 @@ def backups(settings: Settings, **kwargs):
     newest = max(items, key=lambda b: str(b.get("createdAt") or ""), default=None)
     return "ok", {
         "settings": _settings(data, items),
+        "warnings": _warnings(data.get("warnings")),
         "lastSuccessAt": data.get("lastSuccessAt"), "lastError": data.get("lastError"), "count": len(items),
         "newest": {"name": newest.get("name"), "createdAt": newest.get("createdAt"), "sizeBytes": newest.get("sizeBytes")} if newest else None,
     }, None
+
+
+def _warnings(raw) -> list:
+    found = []
+    for item in raw if isinstance(raw, list) else []:
+        if isinstance(item, str):
+            item = {"message": item}
+        if not isinstance(item, dict):
+            continue
+        message = str(item.get("message") or item.get("warning") or "").strip()[:300]
+        app = str(item.get("appName") or item.get("app") or item.get("appId") or "").strip()[:128]
+        if message or app:
+            found.append({"app": app, "message": message})
+    return found[:20]
 
 
 def _settings(data: dict, items: list) -> dict | None:

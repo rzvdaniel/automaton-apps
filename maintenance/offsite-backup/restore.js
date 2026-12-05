@@ -64,7 +64,7 @@
 
   function renderView(name) {
     var backup = backupNamed(name);
-    if (!backup) { view.innerHTML = '<div class="a-card"><p class="a-empty">That backup is no longer on this server.</p><a class="a-btn" href="#">Back</a></div>'; return; }
+    if (!backup) { view.innerHTML = '<div class="a-card"><p class="a-empty">That backup is no longer on this server.</p><a class="a-btn" href="#restore-app">Back</a></div>'; return; }
     view.innerHTML = '<div class="a-card"><div class="a-card__head"><h2 class="a-card__title">Restore one app, ' + esc(when(backup.createdAt)) + '</h2></div>' +
       (data.namesMissing ? '<p class="a-hint">App names could not be read (approve apps:read-status for this app), so IDs are shown.</p>' : '') +
       '<div class="a-field"><span class="a-label" id="app-label">App</span><div class="combo" id="combo">' +
@@ -72,7 +72,7 @@
       '<div class="combo__pop" id="pop" hidden><input class="a-input" id="search" type="search" placeholder="Search apps" aria-label="Search apps" aria-controls="options" autocomplete="off">' +
       '<ul class="combo__list" id="options" role="listbox"></ul></div></div></div>' +
       '<div id="confirm"></div><div id="progress"></div>' +
-      '<div class="a-card__foot"><a class="a-btn" href="#">Back to backups</a></div></div>';
+      '<div class="a-card__foot"><a class="a-btn" href="#restore-app">Back to backups</a></div></div>';
     var active = 0;
     var shown = [];
 
@@ -163,7 +163,7 @@
     var match = /^#restore-app\/(automaton-[0-9TZ]+)$/.exec(location.hash);
     var show = !!match && admin && !!data;
     view.hidden = !show;
-    card.hidden = !admin || !data || location.hash.indexOf('#restore') === 0;
+    card.hidden = show;
     if (!data) return;
     if (!show) { drawn = ''; view.allow = null; view.innerHTML = ''; renderList(); }
     else if (drawn !== match[1]) { drawn = match[1]; chosen = null; failure = ''; renderView(drawn); }
@@ -172,7 +172,7 @@
 
   function load() {
     return fetch('api/restore', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (body) {
-      if (body.status !== 'ok' || !body.data) return;
+      if (body.status !== 'ok' || !body.data) { card.innerHTML = '<div class="a-card__head"><h2 class="a-card__title">Restore one app</h2></div>' + note('warning', body.message || 'The backups on this server could not be read.'); return; }
       data = body.data;
       var last = data.last;
       if (pending && last && last.backup === pending.backup && last.app === pending.app && last.startedAt !== pending.before) pending = null;
@@ -187,6 +187,7 @@
 
   document.addEventListener('warden:viewer', function (event) {
     admin = event.detail;
+    if (!admin) card.innerHTML = '<div class="a-card__head"><h2 class="a-card__title">Restore one app</h2></div><p class="a-hint">Only a system administrator can restore an app.</p>';
     if (admin && !loaded) { loaded = true; load(); }
   });
   window.addEventListener('hashchange', route);

@@ -23,7 +23,7 @@ A system administrator sets **Backups kept** (3 to 365) and the **Nightly time**
 
 ## Back up now
 
-The app's page shows the newest server backup. A system administrator presses **Back up now and send off-site**: the app asks the server for a backup (`POST /api/Install/backups/run`, with the administrator's viewer token; anyone else gets 403), the server makes and encrypts it, and the next 15-minute check uploads it. The app never sees the backup key or the database.
+The page has three tabs. **Overview** shows backup health (last backup, off-site copy, backups kept, and any warnings the server wrote for a backup, naming the app) and the nightly settings; **Backups** lists the off-site copies with their restore steps; **Restore one app** restores one app's data. The Off-site copy tile compares the newest server backup with the newest copy in the bucket: Up to date, Waiting to upload (not there yet, made 30 minutes ago or less), Behind (older than that) or Check-in failed. It shows the newest server backup. A system administrator presses **Back up now and send off-site**: the app asks the server for a backup (`POST /api/Install/backups/run`, with the administrator's viewer token; anyone else gets 403), the server makes and encrypts it, and the next 15-minute check uploads it. The app never sees the backup key or the database.
 
 | Provider | `S3_ENDPOINT` | `S3_REGION` |
 |---|---|---|

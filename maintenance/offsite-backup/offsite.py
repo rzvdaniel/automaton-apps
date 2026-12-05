@@ -9,7 +9,7 @@ import json
 import os
 import re
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -85,6 +85,35 @@ def last_checkin(config: Config, now: datetime | None = None, opener=None) -> di
         return {"at": str(data["at"]), "ok": bool(data["ok"]), "message": str(data.get("message", ""))[:200]}
     except (HTTPError, URLError, OSError, ValueError, KeyError, TypeError):
         return None
+
+
+WAITING_MINUTES = 30
+
+
+def _copy_stem(name: str) -> str:
+    return name.removesuffix(".tar.age")
+
+
+def offsite_state(newest: dict | None, copies: list | None, checkin: dict | None, now: datetime | None = None) -> dict:
+    """The Off-site copy tile: compares the newest server backup with the newest copy in the bucket.
+    state is up_to_date, waiting, behind, failed, unknown or none; at is the time of the copy when there is one."""
+    now = now or datetime.now(timezone.utc)
+    if checkin and not checkin.get("ok"):
+        return {"state": "failed", "at": checkin.get("at"), "message": checkin.get("message") or ""}
+    if not newest or not newest.get("name"):
+        return {"state": "none", "at": None, "message": ""}
+    if copies is None:
+        return {"state": "unknown", "at": None, "message": "The bucket could not be read."}
+    latest = copies[0] if copies else None
+    if latest and _copy_stem(str(latest.get("name"))) >= _copy_stem(str(newest["name"])):
+        return {"state": "up_to_date", "at": latest.get("createdAt"), "message": ""}
+    try:
+        made = datetime.fromisoformat(str(newest.get("createdAt")))
+        made = made if made.tzinfo else made.replace(tzinfo=timezone.utc)
+        recent = now - made <= timedelta(minutes=WAITING_MINUTES)
+    except ValueError:
+        recent = False
+    return {"state": "waiting" if recent else "behind", "at": None, "message": ""}
 
 
 def download_command(config: Config, key: str) -> str:
