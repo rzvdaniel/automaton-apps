@@ -16,7 +16,8 @@ Colours, status rules and the mark: `design/THEME.md` (open `design/theme.html` 
 2. **Never edit a vendored copy.** To change the look, change the kit (bump its version in both header comments), then copy it again into every app that uses it. `python tools/check_vendored_ui.py` fails when a copy differs.
 3. **Use the existing component for the job:** cards for topics, pills for status (`ok`, `warning`, `critical`, always with words), stat tiles for headline numbers, meters and `AutomatonUI.sparkline` for trends, `a-table` for tables, `a-list` for name and value rows, `a-waiting` for "needs setup or approval" states, `a-empty` when there is nothing yet, `a-form` for inputs. If nothing fits, add a component to the kit first. App-specific CSS goes in the app's own file and may only use the kit's custom properties.
 4. **Colours** come from the tokens; never hard-code a colour in an app. Status uses the kit pills (`a-pill--ok`, `--warning`, `--critical`, `--running`, plain `a-pill` for unknown), which follow "Status colours and history" below.
-5. **Escape** every dynamic value before it goes into `innerHTML` (`AutomatonUI.escapeHtml`).
+5. **Copyable text** (a command, a key) is an `a-copy` box (`AutomatonUI.copyBox(text)`), never a custom copy button or a prompt.
+6. **Escape** every dynamic value before it goes into `innerHTML` (`AutomatonUI.escapeHtml`).
 
 ## Page layout (owner, 2026-12-05)
 

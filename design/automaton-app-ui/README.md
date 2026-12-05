@@ -1,6 +1,6 @@
 # Automaton app UI kit
 
-One set of components for every app in this catalog, light and dark from the visitor's system, phone-ready. Version **2.2.0**.
+One set of components for every app in this catalog, light and dark from the visitor's system, phone-ready. Version **2.3.0**.
 
 ## Two looks
 
@@ -68,6 +68,7 @@ Build the page only from the classes below (all start with `a-`). Add app-specif
 | `a-btn`, `a-btn--primary`, `a-btn--danger` (the only red), `a-btn--icon` | Actions. One primary button per view. |
 | `a-form`, `a-field`, `a-label`, `a-input`, `a-hint` | Forms. |
 | `a-note` (+ `--warning/--critical`) | A short message inside a card. |
+| `a-copy` (`AutomatonUI.copyBox(text)`) | A command or key the person copies by clicking it: a real button with `data-copy="text"`, label "Click to copy", then "Copied" for 2 seconds or "Copy failed", announced to screen readers. The text stays selectable and dragging to select does not copy. Falls back to the older selection copy inside Studio's app frame. No wiring needed. |
 | `a-empty` | Nothing to show yet. |
 | `a-waiting`, `a-steps` | "Waiting for approval" and other setup states: say what is missing and numbered steps to fix it. |
 
