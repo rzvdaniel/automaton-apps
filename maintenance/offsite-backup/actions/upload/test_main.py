@@ -71,6 +71,57 @@ class OffsiteBackupTests(unittest.TestCase):
             self.assertFalse(second["uploaded"])
             self.assertEqual(open_url.call_count, 3)  # Two metadata reads, one archive download.
 
+    def key(self):
+        return f"automaton/automaton.test/app-one/{self.name}.tar.age"
+
+    def verify_marker(self):
+        body = self.s3.get_object(Bucket="automaton-backups", Key="automaton/automaton.test/app-one/.last-verify")["Body"].read()
+        return json.loads(body)
+
+    def run_quietly(self):
+        with patch.object(main, "make_s3_client", return_value=self.s3), \
+                patch.object(main, "api_urlopen", side_effect=self.api_responses()):
+            return main.run({})
+
+    def test_matching_upload_is_reported_verified(self):
+        self.assertTrue(self.run_quietly()["verified"])
+        self.assertEqual(self.verify_marker()["result"], "verified")
+
+    def test_missing_object_is_reported_missing(self):
+        self.assertEqual(main.verify_copy(self.s3, "automaton-backups", self.key(), len(self.archive), self.digest)[0], "missing")
+
+    def test_a_copy_that_disappears_is_noticed_on_the_next_pass(self):
+        self.run_quietly()
+        self.s3.delete_object(Bucket="automaton-backups", Key=self.key())
+        with patch.object(main, "make_s3_client", return_value=self.s3), \
+                patch.object(main, "api_urlopen", side_effect=self.api_responses()):
+            self.assertTrue(main.run({})["uploaded"])
+        self.assertEqual(self.verify_marker()["result"], "verified")
+
+    def test_different_size_or_hash_is_reported_different(self):
+        self.s3.put_object(Bucket="automaton-backups", Key=self.key(), Body=self.archive + b"x", Metadata={"sha256": self.digest})
+        self.assertEqual(main.verify_copy(self.s3, "automaton-backups", self.key(), len(self.archive), self.digest)[0], "different")
+        self.s3.put_object(Bucket="automaton-backups", Key=self.key(), Body=self.archive, Metadata={"sha256": "0" * 64})
+        self.assertEqual(main.verify_copy(self.s3, "automaton-backups", self.key(), len(self.archive), self.digest)[0], "different")
+
+    def test_failed_verification_stores_the_result_and_sends_webhook_and_email(self):
+        self.s3.put_object(Bucket="automaton-backups", Key=self.key(), Body=self.archive + b"x", Metadata={"sha256": self.digest})
+        sent = []
+
+        def open_url(request, timeout):
+            if request.full_url.startswith("https://hooks.example.test") or request.full_url.endswith("/api/notify/email"):
+                sent.append(request.full_url)
+                return io.BytesIO(b"{}")
+            return self.api_responses()(request, timeout)
+
+        with patch.object(main, "make_s3_client", return_value=self.s3), \
+                patch.object(main, "api_urlopen", side_effect=open_url), \
+                patch.dict(os.environ, {"WEBHOOK_URL": "https://hooks.example.test/x"}), \
+                patch("sys.stdin", io.StringIO("{}")):
+            self.assertEqual(main.main(), 1)
+        self.assertEqual(self.verify_marker()["result"], "different")
+        self.assertEqual(sent, ["https://hooks.example.test/x", "https://automaton.test/api/notify/email"])
+
     def run_with_checkin(self, calls, fail_times=0, upload=True, url="https://hb.example.test/ping/secret-token"):
         def open_url(request, timeout):
             if request.full_url.startswith("https://hb.example.test"):
@@ -132,7 +183,7 @@ class OffsiteBackupTests(unittest.TestCase):
             main.run({})
             with patch.dict(os.environ, {"AUTOMATON_APP_ID": "app-two"}):
                 self.assertTrue(main.run({})["uploaded"])
-        keys = [o["Key"] for o in self.s3.list_objects_v2(Bucket="automaton-backups")["Contents"]]
+        keys = [o["Key"] for o in self.s3.list_objects_v2(Bucket="automaton-backups")["Contents"] if o["Key"].endswith(".tar.age")]
         self.assertEqual(sorted(k.split("/")[2] for k in keys), ["app-one", "app-two"])
 
     def test_custom_prefix_must_stay_in_the_installs_own_folder(self):
