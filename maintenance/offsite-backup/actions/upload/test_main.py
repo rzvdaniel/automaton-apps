@@ -5,6 +5,7 @@ import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
+from urllib.parse import urlparse
 
 import boto3
 from moto import mock_aws
@@ -109,7 +110,7 @@ class OffsiteBackupTests(unittest.TestCase):
         sent = []
 
         def open_url(request, timeout):
-            if request.full_url.startswith("https://hooks.example.test") or request.full_url.endswith("/api/notify/email"):
+            if urlparse(request.full_url).hostname == "hooks.example.test" or urlparse(request.full_url).path == "/api/notify/email":
                 sent.append(request.full_url)
                 return io.BytesIO(b"{}")
             return self.api_responses()(request, timeout)
