@@ -43,12 +43,14 @@ class Fake:
         if "updateProjectV2ItemFieldValue" in query:
             self.calls.append(("move", variables["i"], variables["o"]))
             return {}
+        start = int(variables.get("after") or 0)
+        page = self.cards[start:start + 100]
         return {"repositoryOwner": {"projectV2": {"id": "P", "field": {"id": "F", "options": [{"id": "o-" + n, "name": n} for n in ("Inbox", "Ready for agents", "Running", "Verify", "Done")]},
-                "items": {"nodes": [{"id": c["item"], "status": {"name": c["status"]}, "content": {
+                "items": {"totalCount": len(self.cards), "pageInfo": {"hasNextPage": start + 100 < len(self.cards), "endCursor": str(start + 100)}, "nodes": [{"id": c["item"], "status": {"name": c["status"]}, "content": {
                     "number": c["number"], "title": c["title"], "state": "OPEN" if c.get("open", True) else "CLOSED", "body": c["body"], "url": c["url"], "repository": {"nameWithOwner": c["repo"]},
                     "labels": {"nodes": [{"name": n} for n in c["labels"]]}, "comments": {"nodes": c["comments"]},
                     "closedByPullRequestsReferences": {"nodes": c["prs"]}, "timelineItems": {"nodes": [{"source": p} for p in c.get("mentions", [])]},
-                    "labelEvents": {"nodes": c.get("events", [])}}} for c in self.cards]}}}}
+                    "labelEvents": {"nodes": c.get("events", [])}}} for c in page]}}}}
 
 
 def cfg(**kw):
@@ -127,6 +129,13 @@ class QueueTests(unittest.TestCase):
 
 
 class PickTests(unittest.TestCase):
+    def test_picks_a_ready_card_on_the_last_of_three_pages(self):
+        cards = [card(n, status="Done") for n in range(1, 250)] + [card(250)]
+        fake = Fake(cards)
+        self.assertEqual(len(board.load_board(fake, cfg())["cards"]), 250)
+        board.pick_up(fake, cfg())
+        self.assertIn(("move", "I250", "o-Running"), fake.calls)
+
     def test_picks_top_ready_card_in_automaton(self):
         gh = Fake([card(1), card(2)])
         out = board.pick_up(gh, cfg())

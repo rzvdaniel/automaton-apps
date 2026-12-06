@@ -24,6 +24,7 @@ BOARD = re.compile(r"^([A-Za-z0-9_.\-]+)/([0-9]{1,6})$")
 NOT_SHAPED_COMMENT = "Moved back to Inbox: the issue has the needs-shape label or no Done when section. Add a Done when, then move the card to Ready for agents."
 
 QUEUE_LABEL = "queue-when-unblocked"
+MAX_CARDS = 3000
 
 
 class BoardError(RuntimeError):
@@ -360,7 +361,7 @@ class GitHub:
 PROJECT_FIELDS = """
 id
 field(name: "Status") { ... on ProjectV2SingleSelectField { id options { id name } } }
-items(first: 100) { nodes {
+items(first: 100, after: $after) { totalCount pageInfo { hasNextPage endCursor } nodes {
   id
   status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
   content { ... on Issue {
@@ -373,17 +374,25 @@ items(first: 100) { nodes {
   } }
 } }
 """
-QUERY = "query($login: String!, $number: Int!) { repositoryOwner(login: $login) { ... on User { projectV2(number: $number) { %s } } ... on Organization { projectV2(number: $number) { %s } } } }" % (PROJECT_FIELDS, PROJECT_FIELDS)
+QUERY = "query($login: String!, $number: Int!, $after: String) { repositoryOwner(login: $login) { ... on User { projectV2(number: $number) { %s } } ... on Organization { projectV2(number: $number) { %s } } } }" % (PROJECT_FIELDS, PROJECT_FIELDS)
 
 
 def load_board(gh: GitHub, config: Config) -> dict:
     """The board as {"id", "field", "options", "cards"}; cards are issues in board order, with the status, labels and any pull request."""
-    owner = (gh.graphql(QUERY, {"login": config.owner, "number": config.number}) or {}).get("repositoryOwner") or {}
-    project = owner.get("projectV2")
-    if not project:
-        raise BoardError(f"Board {config.owner}/{config.number} was not found.")
+    nodes, after = [], None
+    for _ in range(MAX_CARDS // 100):
+        owner = (gh.graphql(QUERY, {"login": config.owner, "number": config.number, "after": after}) or {}).get("repositoryOwner") or {}
+        project = owner.get("projectV2")
+        if not project:
+            raise BoardError(f"Board {config.owner}/{config.number} was not found.")
+        items = project.get("items") or {}
+        nodes += items.get("nodes") or []
+        page = items.get("pageInfo") or {}
+        after = page.get("endCursor")
+        if not page.get("hasNextPage") or not after:
+            break
     cards = []
-    for node in (project.get("items") or {}).get("nodes") or []:
+    for node in nodes:
         issue = node.get("content") or {}
         if not issue.get("number"):
             continue
@@ -407,6 +416,10 @@ def load_board(gh: GitHub, config: Config) -> dict:
         })
     status_field = project.get("field") or {}
     return {"id": project["id"], "field": status_field.get("id"), "options": {o["name"]: o["id"] for o in status_field.get("options") or []}, "cards": cards}
+
+
+def unread_note(total: int, read: int) -> str:
+    return f"board has {total} cards, only {read} are read" if total > read else ""
 
 
 def run_prs(card: dict) -> list:
@@ -778,6 +791,12 @@ def board_readable(gh: GitHub, config: Config) -> bool:
         if "HTTP 401" in str(error) or "HTTP 403" in str(error) or "refused the board query" in str(error):
             return False
         raise
+
+
+def board_total(gh: GitHub, config: Config) -> int:
+    out = gh.graphql("query($login: String!, $number: Int!) { repositoryOwner(login: $login) { ... on User { projectV2(number: $number) { items(first: 1) { totalCount } } } ... on Organization { projectV2(number: $number) { items(first: 1) { totalCount } } } } }",
+                     {"login": config.owner, "number": config.number})
+    return int(((((out or {}).get("repositoryOwner") or {}).get("projectV2") or {}).get("items") or {}).get("totalCount") or 0)
 
 
 def token_scopes(gh: GitHub):
