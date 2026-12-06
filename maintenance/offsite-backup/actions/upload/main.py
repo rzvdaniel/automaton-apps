@@ -29,6 +29,7 @@ DEFAULT_STALE_HOURS = 26
 STALE_ALERT_EVERY = timedelta(hours=24)
 STALE_MARKER = ".stale-alert"
 CHECKIN_MARKER = ".last-checkin"
+VERIFY_MARKER = ".last-verify"
 CHECKIN_RETRIES = 3
 CHECKIN_PAUSE_SECONDS = 2
 
@@ -291,6 +292,29 @@ def checkin(s3, bucket: str, prefix: str) -> None:
         print("Check-in result could not be saved for the page.", file=sys.stderr)
 
 
+def verify_copy(s3, bucket: str, key: str, expected_size: int, expected_hash: str) -> tuple[str, str]:
+    """Reads the object's size and metadata with head_object (no download): (verified|missing|different, message)."""
+    try:
+        head = s3.head_object(Bucket=bucket, Key=key)
+    except ClientError as error:
+        status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+        code = error.response.get("Error", {}).get("Code")
+        if status == 404 or code in ("404", "NoSuchKey", "NotFound"):
+            return "missing", "Off-site copy is missing or different: the newest backup is not in the bucket."
+        raise
+    if head.get("ContentLength") != expected_size or head.get("Metadata", {}).get("sha256", "").lower() != expected_hash.lower():
+        return "different", "Off-site copy is missing or different: its size or SHA-256 does not match the server's backup."
+    return "verified", ""
+
+
+def store_verification(s3, bucket: str, prefix: str, backup: str, result: str, message: str) -> None:
+    body = json.dumps({"at": datetime.now(timezone.utc).isoformat(), "backup": backup, "result": result, "message": message})
+    try:
+        s3.put_object(Bucket=bucket, Key=prefix + VERIFY_MARKER, Body=body.encode(), ContentType="application/json")
+    except Exception:
+        print("The verification result could not be saved for the page.", file=sys.stderr)
+
+
 def run(input_data: dict) -> dict:
     base_url, api_key, bucket, endpoint, access_key, secret_key, region, prefix = resolve_target()
     retention_days = positive_int_setting("RETENTION_DAYS", DEFAULT_RETENTION_DAYS, 1)
@@ -331,11 +355,15 @@ def run(input_data: dict) -> dict:
                 upload_multipart(s3, bucket, key, archive, expected_size, expected_hash)
             uploaded = True
         retained, deleted = apply_retention(s3, bucket, prefix, retention_days, minimum_backups)
+        result, message = verify_copy(s3, bucket, key, expected_size, expected_hash)
+        store_verification(s3, bucket, prefix, name, result, message)
     except (ClientError, BotoCoreError) as error:
         raise BackupError(describe_s3_error(error)) from error
-    if uploaded:
+    if uploaded and result == "verified":
         checkin(s3, bucket, prefix)
-    return {"uploaded": uploaded, "backup": name, "retained": retained, "deleted": deleted}
+    if result != "verified":
+        raise BackupError(message)
+    return {"verified": True, "uploaded": uploaded, "backup": name, "retained": retained, "deleted": deleted}
 
 
 def check_stale() -> dict:

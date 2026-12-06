@@ -28,6 +28,18 @@ class Opener:
         return io.BytesIO(self.bodies.pop(0))
 
 
+class VerificationTests(unittest.TestCase):
+    def test_reads_the_stored_verification_from_the_install_folder(self):
+        opener = Opener(b'{"at": "2026-12-05T03:10:00+00:00", "backup": "automaton-1", "result": "different", "message": "m"}')
+        result = offsite.last_verification(offsite.Config(ENV), datetime(2026, 12, 5, tzinfo=timezone.utc), opener)
+        self.assertEqual(result["result"], "different")
+        self.assertTrue(opener.requests[0].full_url.startswith("https://s3.example.test/bk/" + P + ".last-verify"))
+
+    def test_none_when_missing_unreadable_or_unknown(self):
+        self.assertIsNone(offsite.last_verification(offsite.Config(ENV), opener=Opener(status=404)))
+        self.assertIsNone(offsite.last_verification(offsite.Config(ENV), opener=Opener(b'{"at": "x", "result": "odd"}')))
+
+
 class CheckinTests(unittest.TestCase):
     def test_reads_the_stored_checkin_from_the_install_folder(self):
         opener = Opener(b'{"at": "2026-11-21T03:52:00+00:00", "ok": false, "message": "the address answered HTTP 500"}')

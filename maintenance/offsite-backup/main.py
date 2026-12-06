@@ -93,14 +93,15 @@ def make_handler(settings: backup.Settings):
                 administrator = self.administrator()
                 if data and not administrator:
                     data = {**data, "settings": None, "warnings": []}
-                checkin, state = None, None
+                checkin, state, verification = None, None, None
                 if administrator:
                     config = offsite.Config()
                     checkin = offsite.last_checkin(config)
+                    verification = offsite.last_verification(config)
                     if data:
                         listed_status, copies, _ = offsite.list_copies(config)
                         state = offsite.offsite_state(data.get("newest"), copies if listed_status == "ok" else None, checkin)
-                return self.json(CODES.get(status, 502), {"status": status, "message": message, "data": data, "administrator": administrator, "checkin": checkin, "offsite": state})
+                return self.json(CODES.get(status, 502), {"status": status, "message": message, "data": data, "administrator": administrator, "checkin": checkin, "offsite": state, "verification": verification})
             entry = STATIC.get(path)
             if not entry:
                 return self.json(404, {"error": "Not found"})

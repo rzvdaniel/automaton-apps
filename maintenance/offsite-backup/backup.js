@@ -30,6 +30,14 @@
       (hint ? '<div class="a-stat__hint">' + esc(hint) + '</div>' : '') + '</div>';
   }
 
+  function verifyTile(verification) {
+    if (!admin) return '';
+    if (!verification) return tile('Off-site check', 'Not checked yet', 'Checked on each 15-minute pass');
+    var note = 'This proves the copy is complete, not that it decrypts or restores.';
+    if (verification.result === 'verified') return tile('Off-site check', 'Off-site copy verified ' + when(verification.at), note);
+    return tile('Off-site check', 'Off-site copy is missing or different', note, 'warning');
+  }
+
   function offsiteTile(state, checkin) {
     var checked = checkin && checkin.at ? 'Checked ' + when(checkin.at) : '';
     if (!admin) return tile('Off-site copy', 'Administrators only', '');
@@ -42,14 +50,14 @@
     return tile('Off-site copy', 'Unknown', state.message || checked);
   }
 
-  function tiles(data, state, checkin) {
+  function tiles(data, state, checkin, verification) {
     var last = data.lastSuccessAt
       ? tile('Last backup', when(data.lastSuccessAt), data.newest ? ui.formatBytes(data.newest.sizeBytes || 0) : '')
       : tile('Last backup', 'Never', PRESS);
     var next = data.settings && data.settings.nextRunAt ? 'Next backup ' + when(data.settings.nextRunAt) : '';
     var safety = data.safetyCount ? data.safetyCount + ' safety backup' + (data.safetyCount === 1 ? '' : 's') + ' besides' : '';
     var hint = [next, safety].filter(Boolean).join(' · ');
-    return '<div class="a-stats a-stats--tiles">' + last + offsiteTile(state, checkin) + tile('Kept on the server', data.count, hint) + '</div>';
+    return '<div class="a-stats a-stats--tiles">' + last + offsiteTile(state, checkin) + verifyTile(verification) + tile('Kept on the server', data.count, hint) + '</div>';
   }
 
   function render(body) {
@@ -61,7 +69,7 @@
       html += '<div class="a-waiting"><p>' + esc(body.message || 'The backups could not be read.') + '</p>' +
         '<p>An administrator approves backups:read and backups:run on this app\'s page in Studio.</p></div>';
     } else {
-      html += tiles(data, body.offsite, body.checkin);
+      html += tiles(data, body.offsite, body.checkin, body.verification);
       if (data.warnings && data.warnings.length) {
         html += '<div class="a-banner a-banner--warning"><p class="a-banner__title">Backup warnings</p><ul>' + data.warnings.map(function (w) {
           return '<li>' + (w.app ? '<strong>' + esc(w.app) + '</strong>' + (w.message ? ': ' : '') : '') + esc(w.message) + '</li>';

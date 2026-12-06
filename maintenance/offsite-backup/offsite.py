@@ -87,6 +87,20 @@ def last_checkin(config: Config, now: datetime | None = None, opener=None) -> di
         return None
 
 
+def last_verification(config: Config, now: datetime | None = None, opener=None) -> dict | None:
+    """What the upload Action stored after it last checked the newest copy: {at, backup, result, message}, or None."""
+    if config.problem:
+        return None
+    try:
+        data = json.loads(_signed_get(config, config.prefix + ".last-verify", {}, now or datetime.now(timezone.utc), opener, 10_000))
+        result = str(data["result"])
+        if result not in ("verified", "missing", "different"):
+            return None
+        return {"at": str(data["at"]), "backup": str(data.get("backup", ""))[:80], "result": result, "message": str(data.get("message", ""))[:200]}
+    except (HTTPError, URLError, OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 WAITING_MINUTES = 30
 
 
