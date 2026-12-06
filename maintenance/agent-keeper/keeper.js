@@ -137,7 +137,7 @@
   function pickerLine() {
     var text, bad = false;
     if (!picker) text = "checking";
-    else if (picker.token === "ok") text = "last pass " + (picker.lastPass ? when(picker.lastPass) : "none yet") + ", token ok";
+    else if (picker.token === "ok") text = "last pass " + (picker.lastPass ? when(picker.lastPass) : "none yet") + ", token ok" + (picker.unread ? ", " + picker.unread : "");
     else { text = picker.message || "GitHub token rejected"; bad = true; }
     return '<div class="hrow picker"><span class="dot' + (bad ? " dot--warn" : "") + '"></span>Pick up: ' + esc(text) + "</div>";
   }

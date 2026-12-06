@@ -110,8 +110,10 @@ class Keeper:
                 config = self.config()
                 gh = self.api or board.GitHub(config.token)
                 accepted = board.board_readable(gh, config)
+                total = board.board_total(gh, config) if accepted else 0
                 return {"ok": True, "lastPass": board.last_agent_run(gh, config) if accepted else None,
-                        "token": "ok" if accepted else "rejected", "message": "" if accepted else "GitHub token rejected"}
+                        "token": "ok" if accepted else "rejected", "message": "" if accepted else "GitHub token rejected",
+                        "unread": board.unread_note(total, board.MAX_CARDS)}
             except board.BoardError as error:
                 return {"ok": False, "lastPass": None, "token": "unknown", "message": str(error)}
         return self.cached("picker", 30, make)

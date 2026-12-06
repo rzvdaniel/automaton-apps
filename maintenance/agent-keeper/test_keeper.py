@@ -407,12 +407,16 @@ class ReadOnlyTests(ServerTests):
         with urlopen(self.url + "/api/picker") as r:
             body = json.loads(r.read())
         self.assertEqual((body["token"], body["lastPass"]), ("ok", main.board._ts("2026-12-01T21:10:00Z")))
-        self.assertLessEqual(len(self.app.api.calls), 2)
+        self.assertLessEqual(len(self.app.api.calls), 3)
         self.app.cache.clear()
         self.app.api = self.Gh(reject=True)
         with urlopen(self.url + "/api/picker") as r:
             body = json.loads(r.read())
         self.assertEqual((body["token"], body["lastPass"]), ("rejected", None))
+
+    def test_picker_line_says_when_the_board_is_larger_than_what_is_read(self):
+        self.assertEqual(main.board.unread_note(5000, 3000), "board has 5000 cards, only 3000 are read")
+        self.assertEqual(main.board.unread_note(250, 3000), "")
 
     def test_picker_without_the_secret_says_so(self):
         with urlopen(self.url + "/api/picker") as r:
