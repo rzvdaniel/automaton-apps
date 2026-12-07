@@ -50,7 +50,7 @@
       "summary": "Live stats, alerts and one-click maintenance for this server.",
       "category": "Monitoring",
       "folder": "maintenance/server-console",
-      "commit": "4adcdad31484c5841eb08cc595a7080d66f29688",
+      "commit": "f34d8b9a7ab1537e857db75e2a665814bb5e8813",
       "minServerVersion": "0.2.173",
       "permissions": [
         "server:read",
