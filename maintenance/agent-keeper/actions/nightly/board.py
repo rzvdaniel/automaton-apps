@@ -598,6 +598,10 @@ def active_workflow_runs(gh: GitHub, config: Config, ignore_run: str = "") -> li
             if r.get("status") in ACTIVE_RUN_STATUSES and not (ignore_run and str(r.get("id")) == ignore_run)]
 
 
+def running_cards(board: dict, config) -> list:
+    return [c for c in board["cards"] if c["status"] == RUNNING and c["short"] in config.repos and c["open"]]
+
+
 def running_issues(gh: GitHub, config: Config) -> list:
     """Open issues labelled agent:go in the picked repositories."""
     found = []
@@ -610,7 +614,7 @@ def running_issues(gh: GitHub, config: Config) -> list:
 
 def start(gh: GitHub, config: Config, board: dict, card: dict, agent: Agent, branch: str = "") -> None:
     """Starts a run for a card of any repository by dispatching agent-issue.yml in the home repository, then moves it to Running.
-    No label marks it: a queued or running agent-issue.yml run is what keeps the slot taken."""
+    No label marks it: the card in Running is what keeps the slot taken (#2045)."""
     path = f"/repos/{config.full(HOME_REPO)}/actions/workflows/agent-issue.yml/dispatches"
     base = {"repo": card["repo"], "number": str(card["number"])}
     extra = config.dispatch_inputs(agent)
@@ -697,6 +701,10 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
     import time
     now = time.time()
     limits = learn_limits(gh, config, board, now)
+    holders = running_cards(board, config)
+    if len(holders) >= config.parallel:
+        result["message"] = ", ".join(f"{c['short']}#{c['number']}" for c in holders) + " is in Running; nothing to pick until it leaves."
+        return result
     busy = busy_tools(config, board, taken)
     agent, until = choose_agent(config, limits, now, busy)
     if not agent:
