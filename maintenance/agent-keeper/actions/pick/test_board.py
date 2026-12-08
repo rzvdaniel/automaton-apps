@@ -563,7 +563,6 @@ class NeedsChangesTests(unittest.TestCase):
         # Simulate board state after start() moved the card to Running and the dispatched workflow is in progress.
         cards[1]["status"] = "Running"
         gh.runs = [{"status": "in_progress"}]
-        cards[1]["status"] = "Done"
         second = board.pick_up(gh, cfg())
         self.assertEqual(second["picked"], "")
         self.assertEqual(second["moved"], [])
@@ -571,6 +570,7 @@ class NeedsChangesTests(unittest.TestCase):
         self.assertEqual(len(dispatches), 1)
         # Once the workflow finishes and the review is cleared, the card is not moved back (the run does that).
         gh.runs = [{"status": "completed"}]
+        cards[1]["status"] = "Done"
         pr["reviews"]["nodes"].append(self._rev("APPROVED", "LGTM", "2026-11-28T10:30:00Z", assoc="OWNER"))
         third = board.pick_up(gh, cfg())
         self.assertNotIn("rzvdaniel/automaton#1876 to Verify", third["moved"])
