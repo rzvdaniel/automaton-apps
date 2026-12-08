@@ -22,31 +22,6 @@ def settings(**extra):
     return keeper.Settings(dict(BASE, **extra))
 
 
-class VerifySettingsTests(unittest.TestCase):
-    def test_config_forwards_verify_settings(self):
-        app = main.Keeper(dict(BASE, AGENT_GH_TOKEN="x" * 20, VERIFY_ENABLED="false", AUTOMATON_APP_DATA_DIR=tempfile.mkdtemp()))
-        c = app.config()
-        self.assertFalse(c.verify_enabled)
-        self.assertEqual((c.api_base_url, c.api_key), ("http://api.test", "key"))
-
-    def test_bad_verify_enabled_is_rejected(self):
-        with self.assertRaises(keeper.ConfigError):
-            settings(VERIFY_ENABLED="maybe")
-
-    def test_verify_action_board_is_a_copy_of_pick(self):
-        here = os.path.dirname(os.path.abspath(__file__))
-        read = lambda d: open(os.path.join(here, "actions", d, "board.py"), "rb").read()
-        self.assertEqual(read("verify"), read("pick"))
-
-    def test_verify_action_runs_from_its_own_folder(self):
-        here = os.path.dirname(os.path.abspath(__file__))
-        with tempfile.TemporaryDirectory() as tmp:
-            for name in ("main.py", "board.py"):
-                with open(os.path.join(tmp, name), "wb") as f:
-                    f.write(open(os.path.join(here, "actions", "verify", name), "rb").read())
-            out = subprocess.run(["python3", os.path.join(tmp, "main.py")], capture_output=True, text=True, env={"PATH": os.environ["PATH"]})
-        self.assertNotIn("ModuleNotFoundError", out.stderr)
-        self.assertIn("AGENT_GH_TOKEN", out.stderr)
 
 
 class SettingsTests(unittest.TestCase):
@@ -80,6 +55,12 @@ class SettingsTests(unittest.TestCase):
         for key, value in (("AGENT_MACHINE_ID", "nope"), ("AGENT_REPO", "a b"), ("AGENT_RUNNER_NAME", "x;rm"), ("AGENT_RUNNER_LABELS", "a,$(id)"), ("AGENT_RUNNER_USER", "Root x")):
             with self.assertRaises(keeper.ConfigError, msg=key):
                 settings(**{key: value})
+
+    def test_review_settings_are_gone(self):
+        with open(os.path.join(os.path.dirname(__file__), "automaton.json"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertNotIn("AGENT_REVIEW_CLI", text)
+        self.assertNotIn("AGENT_REVIEW_MODEL", text)
 
     def test_agent_pool_validation_and_migration(self):
         self.assertEqual([a.cli for a in settings(AGENT_POOL="claude:sonnet:opus agy:gemini-4:gemini-4-high").pool], ["claude", "agy"])
@@ -367,25 +348,102 @@ class ServerTests(unittest.TestCase):
         self.assertFalse(state("viewer"))
         self.assertFalse(state(None))
 
-    def test_run_again_needs_an_administrator_and_the_header(self):
-        self.assertEqual(self.post("/api/retry", {"repo": "a/b", "number": 1})[0], 403)
-        self.assertEqual(self.post("/api/retry", {"repo": "a/b", "number": 1}, {"X-Automaton-Viewer-Role": "administrator", "X-Agent-Keeper": "0"})[0], 404)
 
-    def test_run_again_without_the_github_secret_says_so(self):
-        code, body = self.post("/api/retry", {"repo": "a/b", "number": 1}, {"X-Automaton-Viewer-Role": "administrator"})
-        self.assertEqual(code, 400)
-        self.assertIn("AGENT_GH_TOKEN", body["message"])
 
-    def test_queue_without_the_secret_is_a_message_not_an_error(self):
-        with urlopen(self.url + "/api/queue") as r:
-            body = json.loads(r.read())
-        self.assertFalse(body["ok"])
-        self.assertIn("AGENT_GH_TOKEN", body["message"])
 
     def test_static_files_and_health(self):
         for path in ("/", "/health", "/keeper.js", "/keeper.css", "/ui/app.css", "/ui/app.js"):
             with urlopen(self.url + path) as r:
                 self.assertEqual(r.status, 200, path)
+
+
+class ReadOnlyTests(ServerTests):
+    ADMIN = {"X-Automaton-Viewer-Role": "administrator"}
+
+    class Gh:
+        """A GitHub that answers the three reads the Machine tab needs."""
+        def __init__(self, reject=False):
+            self.reject, self.calls = reject, []
+
+        def get(self, path):
+            self.calls.append(path)
+            if "actions/variables" in path:
+                return {"value": json.dumps({"claude": 4102444800})}
+            if "agent-issue.yml/runs" in path:
+                return {"workflow_runs": [{"run_started_at": "2026-12-01T21:10:00Z"}]}
+            return {}
+
+        def graphql(self, query, variables):
+            self.calls.append("graphql")
+            if self.reject:
+                raise main.board.BoardError("GitHub answered HTTP 401 for POST /graphql.")
+            return {"repositoryOwner": {"projectV2": {"id": "P"}}}
+
+        def request(self, method, path, body=None):
+            return self.get(path)
+
+    def test_removed_endpoints_answer_404(self):
+        for path in ("/api/queue", "/api/live?run=5", "/api/verify", "/api/retry", "/api/stop", "/api/pick"):
+            for method in ("GET", "POST"):
+                req = Request(self.url + path, data=b"{}" if method == "POST" else None, method=method, headers={"X-Agent-Keeper": "1", **self.ADMIN})
+                with self.assertRaises(HTTPError, msg=path) as err:
+                    urlopen(req)
+                self.assertEqual(err.exception.code, 404, path)
+
+    def test_agents_returns_the_pool_with_limited_until_in_one_request(self):
+        self.app.settings.gh_token = "x" * 20
+        self.app.api = self.Gh()
+        with urlopen(self.url + "/api/agents") as r:
+            body = json.loads(r.read())
+        self.assertTrue(body["ok"])
+        self.assertEqual((body["pool"][0]["cli"], body["pool"][0]["limitedUntil"]), ("claude", 4102444800))
+        with urlopen(self.url + "/api/agents") as r:
+            r.read()
+        self.assertEqual(len(self.app.api.calls), 1)  # one request, then cached
+
+    def test_picker_returns_the_last_pass_and_the_token_result(self):
+        self.app.settings.gh_token = "x" * 20
+        self.app.api = self.Gh()
+        with urlopen(self.url + "/api/picker") as r:
+            body = json.loads(r.read())
+        self.assertEqual((body["token"], body["lastPass"]), ("ok", main.board._ts("2026-12-01T21:10:00Z")))
+        self.assertLessEqual(len(self.app.api.calls), 3)
+        self.app.cache.clear()
+        self.app.api = self.Gh(reject=True)
+        with urlopen(self.url + "/api/picker") as r:
+            body = json.loads(r.read())
+        self.assertEqual((body["token"], body["lastPass"]), ("rejected", None))
+
+    def test_picker_line_says_when_the_board_is_larger_than_what_is_read(self):
+        self.assertEqual(main.board.unread_note(5000, 3000), "board has 5000 cards, only 3000 are read")
+        self.assertEqual(main.board.unread_note(250, 3000), "")
+
+    def test_picker_without_the_secret_says_so(self):
+        with urlopen(self.url + "/api/picker") as r:
+            body = json.loads(r.read())
+        self.assertEqual(body["token"], "missing")
+
+    def test_nightly_endpoint_without_token(self):
+        with urlopen(self.url + "/api/nightly") as r:
+            self.assertEqual(json.loads(r.read()), {"ok": True, "last": None})
+
+    def test_manifest_has_no_verify(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        manifest = json.load(open(os.path.join(here, "automaton.json"), encoding="utf-8"))
+        names = [x["name"] for x in manifest["application"]["schedules"]]
+        self.assertEqual(names, ["Pick up", "Nightly check"])
+        self.assertNotIn("VERIFY_ENABLED", [x["name"] for x in manifest["application"]["settings"]])
+        self.assertFalse(os.path.exists(os.path.join(here, "actions", "verify")))
+
+    def test_page_has_machine_and_setup_tabs_and_no_queue_or_extra_buttons(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        html = open(os.path.join(here, "index.html"), encoding="utf-8").read()
+        js = open(os.path.join(here, "keeper.js"), encoding="utf-8").read()
+        self.assertEqual(re.findall(r'data-tab="(\w+)"', html), ["machine", "setup"])
+        self.assertIn('tab = "machine"', js)
+        self.assertIn('TABS.indexOf(name) >= 0 ? name : "machine"', js)  # an old #queue address opens Machine
+        for gone in ("api/queue", "api/retry", "api/stop", "api/live", "api/verify", "api/pick\"", "pick-run-now", "verify-now", "data-again", "data-watch"):
+            self.assertNotIn(gone, js)
 
 
 class PickNowTests(ServerTests):
@@ -442,81 +500,36 @@ class PickNowTests(ServerTests):
         self.assertEqual(manifest["application"]["openPaths"], ["/api/pick-now"])
 
 
-class PickRunNowTests(ServerTests):
-    ADMIN = {"X-Automaton-Viewer-Role": "administrator"}
-
-    def test_only_an_administrator_can_run_it(self):
-        self.assertEqual(self.post("/api/pick")[0], 403)
-
-    def test_runs_the_pass_and_reports_the_result(self):
-        self.app.settings.gh_token = "x" * 20
-        self.app.api = type("G", (), {})()
-        orig = main.board.pick_up
-        main.board.pick_up = lambda gh, config, runner_ok=None: {"picked": "", "message": "An agent:go issue is open; nothing to pick.", "moved": []}
-        try:
-            code, body = self.post("/api/pick", {}, self.ADMIN)
-            self.assertEqual((code, body["message"]), (200, "An agent:go issue is open; nothing to pick."))
-            main.board.pick_up = lambda gh, config, runner_ok=None: {"picked": "rzvdaniel/automaton#7", "message": "", "moved": []}
-            self.assertEqual(self.post("/api/pick", {}, self.ADMIN)[1]["message"], "Picked rzvdaniel/automaton#7.")
-            self.assertTrue(self.app.pick_lock.acquire(blocking=False))  # released after each pass
-            self.assertEqual(self.post("/api/pick", {}, self.ADMIN)[0], 409)
-            self.app.pick_lock.release()
-        finally:
-            main.board.pick_up = orig
 
 
-class LiveTests(unittest.TestCase):
-    def test_request_checks_the_run_id_and_reads_only(self):
-        body = keeper.build_live_request(settings(), "123")
-        self.assertIn("AK_RUN=123", body["script"])
-        self.assertIn("agent-runs", body["script"])
-        for bad in ("", "1;rm -rf /", "../x", None):
-            with self.assertRaises(ValueError):
-                keeper.build_live_request(settings(), bad)
-
-    def test_mask_hides_tokens_and_secret_values(self):
-        text = "git push ghp_" + "a" * 30 + " and gho_" + "b" * 20 + " Authorization: Bearer abcdefghijklmnop1 mine=SuperSecretValue1"
-        out = keeper.mask(text, ("SuperSecretValue1",))
-        for leaked in ("ghp_", "gho_", "abcdefghijklmnop1", "SuperSecretValue1"):
-            self.assertNotIn(leaked, out)
-
-    def test_parse_live_keeps_200_lines_marks_commands_and_masks(self):
-        rows = "\n".join(f"12:00:{i % 60:02d} line {i}" for i in range(250)) + "\n12:01:00 $ pytest -q\n12:01:01 ghs_" + "c" * 25
-        out = keeper.parse_live('json={"step":"implement","files":3,"added":10,"removed":2,"testsPassed":1,"testsRunning":1}\n---\n' + rows)
-        self.assertEqual((out["step"], out["files"], len(out["lines"])), ("implement", 3, 200))
-        self.assertTrue(out["lines"][-2]["cmd"])
-        self.assertNotIn("ghs_", json.dumps(out))
-
-    def test_parse_live_survives_garbage(self):
-        out = keeper.parse_live('json={nope\n---\n')
-        self.assertEqual((out["step"], out["lines"], out["found"]), (None, [], False))
 
 
-class LiveServerTests(ServerTests):
-    ADMIN = {"X-Automaton-Viewer-Role": "administrator"}
-
-    def get(self, path, headers=None):
-        h = {"X-Automaton-Viewer-Token": "viewer-jwt"}
-        h.update(headers or {})
-        try:
-            with urlopen(Request(self.url + path, headers=h)) as r:
-                return r.status, json.loads(r.read())
-        except HTTPError as e:
-            return e.code, json.loads(e.read())
-
-    def test_live_is_for_administrators_and_masks_the_saved_token(self):
-        self.app.settings.gh_token = "tok_" + "z" * 20
-        Fake.reply = (200, {"exitCode": 0, "output": 'json={"step":"pr"}\n---\n10:00:00 $ echo ' + self.app.settings.gh_token, "error": ""})
-        self.assertEqual(self.get("/api/live?run=5")[0], 403)
-        code, body = self.get("/api/live?run=5", self.ADMIN)
-        self.assertEqual((code, body["step"]), (200, "pr"))
-        self.assertNotIn("zzzz", json.dumps(body))
-        self.assertEqual(self.get("/api/live?run=x", self.ADMIN)[0], 400)
-
-    def test_stop_needs_an_administrator_and_valid_numbers(self):
-        self.assertEqual(self.post("/api/stop", {"repo": "a/b", "number": 1, "run": 2})[0], 403)
-        self.assertEqual(self.post("/api/stop", {"repo": "a/b", "number": "1", "run": 2}, self.ADMIN)[0], 400)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ActionFolderTest(unittest.TestCase):
+    """An Action only gets its own folder: every entrypoint must import from an empty directory."""
+
+    def test_each_action_imports_alone(self):
+        import sys
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "actions")
+        for name in sorted(os.listdir(root)):
+            src = os.path.join(root, name)
+            if not os.path.isfile(os.path.join(src, "main.py")):
+                continue
+            with tempfile.TemporaryDirectory() as tmp:
+                dst = os.path.join(tmp, name)
+                shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__", "test_*.py"))
+                code = ("import importlib.util,sys,os;sys.path.insert(0,os.path.dirname(sys.argv[1]));s=importlib.util.spec_from_file_location('m',sys.argv[1]);"
+                        "m=importlib.util.module_from_spec(s);s.loader.exec_module(m)")
+                r = subprocess.run([sys.executable, "-c", code, os.path.join(dst, "main.py")], cwd=tmp, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, f"{name}: {r.stderr}")
+
+    def test_shared_modules_match_pick(self):
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "actions")
+        for f in ("board.py", "nightly.py"):
+            with open(os.path.join(root, "pick", f)) as a, open(os.path.join(root, "nightly", f)) as b:
+                self.assertEqual(a.read(), b.read(), f"actions/nightly/{f} must equal actions/pick/{f}")

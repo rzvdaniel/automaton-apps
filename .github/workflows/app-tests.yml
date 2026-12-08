@@ -3,6 +3,8 @@ name: App tests
 # One job per changed app folder: runs the app's own test.sh. Replaces the per-app tests workflows.
 on:
   pull_request:
+    paths-ignore:
+      - 'catalog.json'
   push:
     branches: [main]
 

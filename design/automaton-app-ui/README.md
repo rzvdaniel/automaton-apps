@@ -1,6 +1,6 @@
 # Automaton app UI kit
 
-One set of components for every app in this catalog, light and dark from the visitor's system, phone-ready. Version **2.1.0**.
+One set of components for every app in this catalog, light and dark from the visitor's system, phone-ready. Version **2.3.1**.
 
 ## Two looks
 
@@ -62,9 +62,13 @@ Build the page only from the classes below (all start with `a-`). Add app-specif
 | `AutomatonUI.sparkline(values, {min, max, status, label})` | Inline SVG trend (see `app.js`); style it with `a-spark`. |
 | `a-table-wrap`, `a-table`, `a-num` | Tables that scroll sideways on a phone instead of breaking the page. |
 | `a-list` | Rows with a name on the left and a pill or value on the right. |
+| `a-tabs`, `a-tab`, `a-panel` | Top-bar tabs inside `a-topbar__inner` (header content lines up with the page's content column). `role="tablist"` / `role="tab"` with `aria-selected`; hide other panels with `hidden`. Split into tabs only when a page holds different jobs. |
+| `a-stats--tiles` | Bordered stat tiles for headline values (label, value, hint). |
+| `a-foot` | The footer every app page ends with, last child of `a-page`: the mark with "Built with Automaton" (https://automaton.monster) and the GitHub icon with "Source on GitHub" (the app's own folder). Links open in a new tab. Copy the markup from `demo.html`. |
 | `a-btn`, `a-btn--primary`, `a-btn--danger` (the only red), `a-btn--icon` | Actions. One primary button per view. |
 | `a-form`, `a-field`, `a-label`, `a-input`, `a-hint` | Forms. |
 | `a-note` (+ `--warning/--critical`) | A short message inside a card. |
+| `a-copy` (`AutomatonUI.copyBox(text)`) | A command or key the person copies by clicking it: a real button with `data-copy="text"`, label "Click to copy", then "Copied" for 2 seconds or "Copy failed", announced to screen readers. The text stays selectable and dragging to select does not copy. Falls back to the older selection copy inside Studio's app frame. No wiring needed. |
 | `a-empty` | Nothing to show yet. |
 | `a-waiting`, `a-steps` | "Waiting for approval" and other setup states: say what is missing and numbered steps to fix it. |
 

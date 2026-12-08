@@ -1,4 +1,4 @@
-/* Automaton app UI kit 2.1.0 - https://github.com/rzvdaniel/automaton-apps/tree/main/design/automaton-app-ui
+/* Automaton app UI kit 2.3.1 - https://github.com/rzvdaniel/automaton-apps/tree/main/design/automaton-app-ui
    Copied into each app as ui/app.css. Do not edit a copy: change the kit and copy it again. */
 
 /* Two looks.
@@ -274,10 +274,39 @@ a { color: var(--orange-ink); text-underline-offset: 2px; }
 /* Top bar (optional): the dark Studio rail above a-page */
 
 .a-topbar { background: var(--rail); color: var(--rail-text); padding: 0 16px; }
-.a-topbar__inner { max-width: 1280px; margin: 0 auto; min-height: 64px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.a-topbar__inner { max-width: 1248px; margin: 0 auto; min-height: 64px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
 .a-topbar .a-header__title { font-size: 18px; font-weight: 600; color: #fff; white-space: nowrap; }
 .a-topbar .a-header__sub { color: var(--rail-muted); }
 .a-topbar .a-btn { background: transparent; color: var(--rail-text); border-color: rgb(255 255 255 / 18%); }
+
+/* Tabs in the top bar: put role="tablist" on a-tabs, role="tab" and aria-selected on each a-tab */
+
+.a-tabs { display: flex; gap: 4px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.a-tabs::-webkit-scrollbar { display: none; }
+.a-tab { flex: none; appearance: none; background: none; border: 0; border-radius: 8px; padding: 8px 14px; font: 400 14px/1.2 var(--font); color: var(--rail-muted); cursor: pointer; min-height: 36px; white-space: nowrap; }
+.a-tab:hover { color: var(--rail-text); }
+.a-tab[aria-selected="true"] { color: var(--rail); background: var(--rail-text); font-weight: 500; }
+.a-tab:focus-visible { outline: 2px solid var(--focus, var(--orange)); outline-offset: 2px; }
+.a-panel[hidden] { display: none; }
+
+/* Stat tiles: a-stats with a bordered tile per headline value */
+
+.a-stats--tiles { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.a-stats--tiles > .a-stat { border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 4px; }
+
+/* A card's main action sits at the top right of its head */
+
+.a-card__head .a-btn { margin-left: auto; }
+
+/* Footer: ends every app page, inside a-page. The mark and the GitHub icon are inline SVG (see demo.html) */
+
+body:has(.a-foot) { min-height: 100vh; display: flex; flex-direction: column; }
+.a-page:has(> .a-foot) { flex: 1; width: 100%; display: flex; flex-direction: column; }
+.a-foot { margin-top: auto; padding-top: 28px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; color: var(--muted); font-size: 13px; }
+.a-foot a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.a-foot a:hover { color: var(--text); }
+.a-foot svg { width: 16px; height: 16px; flex: none; }
+.a-foot .a-brand { width: 18px; height: 18px; }
 
 /* Columns of cards with no holes: cards of any height flow top to bottom, then into the next column */
 
@@ -295,6 +324,11 @@ a { color: var(--orange-ink); text-underline-offset: 2px; }
 /* Phone width */
 
 @media (max-width: 640px) {
+  .a-topbar { padding: 0 12px; }
+  .a-topbar__inner { padding-top: 12px; row-gap: 8px; }
+  .a-topbar .a-header__actions { width: auto; margin-left: auto; }
+  .a-topbar .a-tabs { order: 3; flex: 1 1 100%; }
+  .a-tab { min-height: 44px; display: inline-flex; align-items: center; }
   .a-page { padding: 14px 12px 40px; }
   .a-grid, .a-grid--wide { grid-template-columns: 1fr; }
   .a-header__actions { width: 100%; justify-content: space-between; }
@@ -305,3 +339,9 @@ a { color: var(--orange-ink); text-underline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .a-meter > span { transition: none; }
 }
+
+.a-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%; box-sizing: border-box; text-align: left; font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; cursor: copy; }
+.a-copy:hover { border-color: var(--muted); }
+.a-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.a-copy__label { align-self: flex-end; font-size: 12px; font-weight: 600; color: var(--muted); }
+.a-copy__text { overflow-wrap: anywhere; font-size: 13px; user-select: text; cursor: text; }

@@ -19,6 +19,10 @@
         <p class="a-header__sub" id="subtitle">Loading</p>
       </div>
     </div>
+    <nav class="a-tabs" role="tablist" aria-label="Gate Keeper sections" id="tabs" hidden>
+      <button class="a-tab" type="button" role="tab" data-tab="overview" aria-selected="true">Overview</button>
+      <button class="a-tab" type="button" role="tab" data-tab="bans" aria-selected="false">Bans</button>
+    </nav>
     <div class="a-header__actions">
       <span class="a-pill a-pill--large" id="overall" hidden></span>
       <button class="a-btn a-btn--icon" type="button" data-theme-toggle aria-label="Switch light or dark theme">&#9680;</button>
@@ -27,8 +31,9 @@
 </header>
 <main class="a-page">
   <div id="view"></div>
-  <p class="a-footer">Read-only. Figures come from fail2ban on your server and refresh every few minutes.</p>
+  <p class="a-footer">Read-only. Figures come from fail2ban on your server and refresh every few minutes. &middot; <a href="https://automaton.monster" target="_blank" rel="noopener noreferrer">Automaton</a> &middot; <a href="https://github.com/rzvdaniel/automaton-apps/tree/main/maintenance/gate-keeper" target="_blank" rel="noopener noreferrer">Gate Keeper</a></p>
 </main>
+<script src="world.js"></script>
 <script src="gate.js"></script>
 </body>
 </html>

@@ -49,11 +49,11 @@ runs and its log says Y", "the alert email arrives within a minute". Say so when
 
 Keep it short; link issues and PRs by number. No credentials, server addresses or customer data.
 
-## UI changes: attach the mock
+## UI changes: describe each state
 
-Agents cannot open private claude.ai artifacts. For any issue that changes a screen, commit the mock to the repo and
-link it from **Example**: the HTML under `design/mocks/<slug>.html` and a screenshot of each main state next to it
-(`<slug>-<state>.png`). The issue text still describes every state, so it stands without the mock.
+Agents cannot open private claude.ai artifacts, so the issue text carries the design. For any issue that changes a
+screen, describe each state in words: what is on each tab or card, what an empty, waiting, error and normal state
+say. Write a mock only when the owner asks for one, and never commit it to the repo.
 
 ## Board
 

@@ -17,10 +17,12 @@ from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+import geoip
+
 USER_AGENT = "Automaton-Gate-Keeper/1.0"
 MAX_BANS_PER_JAIL = 200
 MAX_JAILS = 50
-HOUR, DAY = 3600, 86400
+HOUR, DAY, WEEK = 3600, 86400, 7 * 86400
 MIN_ADMIN_TOKEN = 16
 
 
@@ -66,7 +68,7 @@ def _address(value) -> str | None:
         return None  # whatever is not an address never reaches the page
 
 
-def normalize(payload: dict, now: float) -> dict:
+def normalize(payload: dict, now: float, geo: geoip.GeoIP | None = None) -> dict:
     """The server's answer (camelCase) in the app's own shape. Expired bans are dropped, addresses are validated."""
     jails = []
     for raw in (payload.get("jails") or [])[:MAX_JAILS]:
@@ -77,7 +79,12 @@ def normalize(payload: dict, now: float) -> dict:
             ip = _address(ban.get("ip")) if isinstance(ban, dict) else None
             banned, until = (parse_time(ban.get("bannedAtUtc")), parse_time(ban.get("expiresAtUtc"))) if ip else (None, None)
             if ip and (until is None or until > now):
-                bans.append({"ip": ip, "bannedAt": iso(banned), "expiresAt": iso(until)})  # no expiry: a permanent ban
+                code = geo.lookup(ip) if geo else None
+                entry = {"ip": ip, "bannedAt": iso(banned), "expiresAt": iso(until)}
+                if code:
+                    entry["country"] = code
+                    entry["countryName"] = geoip.country_name(code)
+                bans.append(entry)  # no expiry: a permanent ban
         bans.sort(key=lambda b: b["bannedAt"] or "", reverse=True)
         jails.append({"name": str(raw.get("name") or "?")[:60], "enabled": raw.get("enabled") is not False,
                       "lastHour": _count(raw.get("bannedLastHour")), "last24Hours": _count(raw.get("bannedLast24Hours")),
@@ -86,7 +93,22 @@ def normalize(payload: dict, now: float) -> dict:
             "ageSeconds": payload.get("reportAgeSeconds"), "jails": jails}
 
 
-def read_server(settings: Settings, now: float, timeout: float = 15) -> tuple[str, dict | None, str]:
+def origins_from_jails(jails: list[dict]) -> list[dict]:
+    counts: dict[str, int] = {}
+    for jail in jails:
+        for ban in jail.get("bans") or []:
+            code = ban.get("country")
+            if code:
+                counts[code] = counts.get(code, 0) + 1
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return [{"code": code, "name": geoip.country_name(code), "count": count} for code, count in ranked]
+
+
+def format_origins(pairs: list[tuple[str, int]]) -> list[dict]:
+    return [{"code": code, "name": geoip.country_name(code), "count": count} for code, count in pairs]
+
+
+def read_server(settings: Settings, now: float, timeout: float = 15, geo: geoip.GeoIP | None = None) -> tuple[str, dict | None, str]:
     """(status, figures, message). status: ok, no_key, not_approved, unavailable."""
     if not settings.api_base_url or not settings.api_key:
         return "no_key", None, "The server did not give this app an API address and key."
@@ -103,10 +125,10 @@ def read_server(settings: Settings, now: float, timeout: float = 15) -> tuple[st
         return "unavailable", None, f"The server could not be reached ({type(error).__name__})."
     if not isinstance(payload, dict):
         return "unavailable", None, "The server answered with something unexpected."
-    return "ok", normalize(payload, now), ""
+    return "ok", normalize(payload, now, geo=geo), ""
 
 
-def read_database(settings: Settings, now: float) -> tuple[str, dict | None, str]:
+def read_database(settings: Settings, now: float, geo: geoip.GeoIP | None = None) -> tuple[str, dict | None, str]:
     """Standalone: fail2ban's own database, opened read-only. Bans count as current until their recorded expiry."""
     if not os.path.isfile(settings.db_path):
         return "unavailable", None, "The fail2ban database is not mounted at FAIL2BAN_DB."
@@ -138,24 +160,34 @@ def read_database(settings: Settings, now: float) -> tuple[str, dict | None, str
             seen_current.add((jail, ip))
             entry["currentBans"].append({"ip": ip, "bannedAtUtc": iso(banned), "expiresAtUtc": None if bantime < 0 else iso(banned + bantime)})
     payload = {"reported": True, "running": os.path.exists(settings.pid_path), "reportAgeSeconds": 0, "jails": list(jails.values())}
-    return "ok", normalize(payload, now), ""
+    return "ok", normalize(payload, now, geo=geo), ""
 
 
-def totals(figures: dict) -> dict:
+def totals(figures: dict, origins: dict | None = None) -> dict:
     jails = figures["jails"]
+    day_origins = (origins or {}).get("day") or (origins or {}).get("now") or origins_from_jails(jails)
     return {"banned": sum(j["banned"] for j in jails), "lastHour": sum(j["lastHour"] for j in jails),
-            "last24Hours": sum(j["last24Hours"] for j in jails)}
+            "last24Hours": sum(j["last24Hours"] for j in jails), "countries": len(day_origins)}
 
 
-def view(status: str, figures: dict | None, message: str, fetched_at: float) -> dict:
+def view(status: str, figures: dict | None, message: str, fetched_at: float, origins: dict | None = None) -> dict:
     out = {"status": status, "message": message, "fetchedAt": iso(fetched_at)}
     if figures:
-        out.update(figures, totals=totals(figures))
+        now_origins = origins_from_jails(figures["jails"])
+        origin_map = origins or {"now": now_origins, "day": now_origins, "week": now_origins}
+        out.update(figures, totals=totals(figures, origin_map), origins=origin_map)
     return out
 
 
+JAIL_TITLES = {
+    "sshd": "SSH login",
+    "automaton-scanner": "Web scanner",
+    "automaton-signin": "Automaton sign-in",
+}
+
+
 def build_card(state: dict) -> dict:
-    """The Home card: counts and jail names only. Banned addresses stay on the app's page behind Automaton's sign-in."""
+    """The Home card: counts, top origins and jail names only. Banned addresses stay on the app's page behind Automaton's sign-in."""
     buttons = {"type": "buttons", "items": [{"label": "Open", "path": "/"}]}
     status = state.get("status")
     if status != "ok":
@@ -174,8 +206,17 @@ def build_card(state: dict) -> dict:
     blocks: list[dict] = [{"type": "counters", "items": [
         {"label": "Banned now", "value": total["banned"], "tone": "info" if total["banned"] else "ok"},
         {"label": "Last hour", "value": total["lastHour"]}, {"label": "Last 24 h", "value": total["last24Hours"]}]}]
+    origins = (state.get("origins") or {}).get("day") or (state.get("origins") or {}).get("now") or []
+    if origins:
+        top = origins[:6]
+        blocks.append({
+            "type": "chart",
+            "kind": "bar",
+            "title": "Top origins, 24 h",
+            "labels": [o["code"] for o in top],
+            "series": [{"name": "Bans", "tone": "warning", "values": [o["count"] for o in top]}],
+        })
     if jails:
-        blocks.append({"type": "list", "rows": [{"text": j["name"][:120], "note": f"{j['banned']} now, {j['last24Hours']} in 24 h"} for j in jails[:5]]})
-    blocks.append(buttons)
+        blocks.append({"type": "list", "rows": [{"text": JAIL_TITLES.get(j["name"], j["name"])[:120], "note": f"{j['banned']} now, {j['last24Hours']} in 24 h"} for j in jails[:5]]})
     return {"status": f"{total['banned']} {'address' if total['banned'] == 1 else 'addresses'} banned" if total["banned"] else "No active bans",
             "tone": "ok", "detail": "Fail2ban is running." if state.get("running") else "Fail2ban status unknown.", "blocks": blocks}

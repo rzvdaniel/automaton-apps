@@ -17,10 +17,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/backup.js": ("backup.js", "text/javascript; charset=utf-8"),
+    "/restore.js": ("restore.js", "text/javascript; charset=utf-8"),
     "/ui/app.css": (os.path.join("ui", "app.css"), "text/css; charset=utf-8"),
     "/ui/app.js": (os.path.join("ui", "app.js"), "text/javascript; charset=utf-8"),
 }
-CODES = {"ok": 200, "forbidden": 403, "not_found": 404, "conflict": 409, "unavailable": 503, "no_key": 403, "not_configured": 404}
+CODES = {"ok": 200, "invalid": 400, "forbidden": 403, "not_found": 404, "conflict": 409, "unavailable": 503, "no_key": 403, "not_configured": 404}
 
 
 def make_handler(settings: backup.Settings):
@@ -47,11 +48,31 @@ def make_handler(settings: backup.Settings):
             status, data, message = result
             self.json(CODES.get(status, 502), {"status": status, "message": message, "data": data})
 
+        def administrator(self) -> bool:
+            return self.headers.get("X-Automaton-Viewer-Role") == "administrator"
+
+        def read_body(self) -> dict:
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length)) if 0 < length <= 4096 else None
+            except ValueError:
+                body = None
+            return body if isinstance(body, dict) else {}
+
         def do_POST(self):  # noqa: N802
             # A page of this app sets this header; a form on another site cannot.
-            if urlsplit(self.path).path != "/api/backup" or self.headers.get("X-Offsite-Backup") != "1":
+            path = urlsplit(self.path).path
+            if path not in ("/api/backup", "/api/settings", "/api/restore") or self.headers.get("X-Offsite-Backup") != "1":
                 return self.json(404, {"error": "Not found"})
-            self.reply(backup.run_backup(settings, self.headers.get("X-Automaton-Viewer-Token")))
+            token = self.headers.get("X-Automaton-Viewer-Token")
+            if path == "/api/backup":
+                return self.reply(backup.run_backup(settings, token))
+            body = self.read_body()
+            if not self.administrator():
+                return self.json(403, {"status": "forbidden", "message": "Only a system administrator can do this.", "data": None})
+            if path == "/api/restore":
+                return self.reply(backup.restore_app(settings, token, body.get("backup"), body.get("app")))
+            self.reply(backup.save_settings(settings, token, body.get("keep"), body.get("time")))
 
         def do_GET(self):  # noqa: N802
             path = urlsplit(self.path).path
@@ -59,14 +80,28 @@ def make_handler(settings: backup.Settings):
                 return self.send_body(200, b"ok", "text/plain")
             if path == "/api/copies":
                 # The names and restore commands are for administrators only.
-                if self.headers.get("X-Automaton-Viewer-Role") != "administrator":
+                if not self.administrator():
                     return self.json(403, {"status": "forbidden", "message": "Only a system administrator can see the restore list.", "data": None})
                 return self.reply(offsite.list_copies(offsite.Config()))
+            if path == "/api/restore":
+                # App names and what each backup holds are for administrators only.
+                if not self.administrator():
+                    return self.json(403, {"status": "forbidden", "message": "Only a system administrator can restore an app.", "data": None})
+                return self.reply(backup.restorable(settings))
             if path == "/api/state":
                 status, data, message = backup.backups(settings)
-                administrator = self.headers.get("X-Automaton-Viewer-Role") == "administrator"
-                checkin = offsite.last_checkin(offsite.Config()) if administrator else None
-                return self.json(CODES.get(status, 502), {"status": status, "message": message, "data": data, "administrator": administrator, "checkin": checkin})
+                administrator = self.administrator()
+                if data and not administrator:
+                    data = {**data, "settings": None, "warnings": []}
+                checkin, state, verification = None, None, None
+                if administrator:
+                    config = offsite.Config()
+                    checkin = offsite.last_checkin(config)
+                    verification = offsite.last_verification(config)
+                    if data:
+                        listed_status, copies, _ = offsite.list_copies(config)
+                        state = offsite.offsite_state(data.get("newest"), copies if listed_status == "ok" else None, checkin)
+                return self.json(CODES.get(status, 502), {"status": status, "message": message, "data": data, "administrator": administrator, "checkin": checkin, "offsite": state, "verification": verification})
             entry = STATIC.get(path)
             if not entry:
                 return self.json(404, {"error": "Not found"})

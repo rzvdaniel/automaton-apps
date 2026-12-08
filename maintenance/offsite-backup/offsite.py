@@ -9,7 +9,7 @@ import json
 import os
 import re
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -87,11 +87,59 @@ def last_checkin(config: Config, now: datetime | None = None, opener=None) -> di
         return None
 
 
+def last_verification(config: Config, now: datetime | None = None, opener=None) -> dict | None:
+    """What the upload Action stored after it last checked the newest copy: {at, backup, result, message}, or None."""
+    if config.problem:
+        return None
+    try:
+        data = json.loads(_signed_get(config, config.prefix + ".last-verify", {}, now or datetime.now(timezone.utc), opener, 10_000))
+        result = str(data["result"])
+        if result not in ("verified", "missing", "different"):
+            return None
+        return {"at": str(data["at"]), "backup": str(data.get("backup", ""))[:80], "result": result, "message": str(data.get("message", ""))[:200]}
+    except (HTTPError, URLError, OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+WAITING_MINUTES = 30
+
+
+def _copy_stem(name: str) -> str:
+    return name.removesuffix(".tar.age")
+
+
+def offsite_state(newest: dict | None, copies: list | None, checkin: dict | None, now: datetime | None = None) -> dict:
+    """The Off-site copy tile: compares the newest server backup with the newest copy in the bucket.
+    state is up_to_date, waiting, behind, failed, unknown or none; at is the time of the copy when there is one."""
+    now = now or datetime.now(timezone.utc)
+    if checkin and not checkin.get("ok"):
+        return {"state": "failed", "at": checkin.get("at"), "message": checkin.get("message") or ""}
+    if not newest or not newest.get("name"):
+        return {"state": "none", "at": None, "message": ""}
+    if copies is None:
+        return {"state": "unknown", "at": None, "message": "The bucket could not be read."}
+    latest = copies[0] if copies else None
+    if latest and _copy_stem(str(latest.get("name"))) >= _copy_stem(str(newest["name"])):
+        return {"state": "up_to_date", "at": latest.get("createdAt"), "message": ""}
+    try:
+        made = datetime.fromisoformat(str(newest.get("createdAt")))
+        made = made if made.tzinfo else made.replace(tzinfo=timezone.utc)
+        recent = now - made <= timedelta(minutes=WAITING_MINUTES)
+    except ValueError:
+        recent = False
+    return {"state": "waiting" if recent else "behind", "at": None, "message": ""}
+
+
+def download_command(config: Config, key: str) -> str:
+    return f"aws s3 cp --endpoint-url '{config.endpoint}' 's3://{config.bucket}/{key}' ./{key.rsplit('/', 1)[-1]}"
+
+
+def restore_script_command(key: str) -> str:
+    return f"sudo bash /opt/automaton-server/restore.sh --archive ./{key.rsplit('/', 1)[-1]} --key /path/to/backup-key"
+
+
 def restore_command(config: Config, key: str) -> str:
-    """Download the copy with the AWS CLI (the administrator's own credentials), then restore it on the server."""
-    file = key.rsplit("/", 1)[-1]
-    return (f"aws s3 cp --endpoint-url '{config.endpoint}' 's3://{config.bucket}/{key}' ./{file}\n"
-            f"sudo bash /opt/automaton-server/restore.sh --archive ./{file} --key /path/to/backup-key")
+    return download_command(config, key) + "\n" + restore_script_command(key)
 
 
 def list_copies(config: Config, now: datetime | None = None, opener=None):
@@ -122,4 +170,5 @@ def list_copies(config: Config, now: datetime | None = None, opener=None):
         return "error", None, "The storage could not be read. Check S3_ENDPOINT and that this server can reach it."
     found.sort(reverse=True)
     return "ok", [{"name": key.rsplit("/", 1)[-1], "createdAt": created.isoformat(), "sizeBytes": size,
-                   "command": restore_command(config, key)} for created, key, size in found[:MAX_LISTING]], None
+                   "command": restore_command(config, key),
+                   "download": download_command(config, key), "restore": restore_script_command(key)} for created, key, size in found[:MAX_LISTING]], None

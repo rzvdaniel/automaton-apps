@@ -15,9 +15,11 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import gate
+import geoip
+import history
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE_SECONDS = 20  # the Runner reports every 5 minutes; refreshing the page must not hammer the server
@@ -25,6 +27,7 @@ STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/gate.css": ("gate.css", "text/css; charset=utf-8"),
     "/gate.js": ("gate.js", "text/javascript; charset=utf-8"),
+    "/world.js": ("world.js", "text/javascript; charset=utf-8"),
     "/ui/app.css": (os.path.join("ui", "app.css"), "text/css; charset=utf-8"),
     "/ui/app.js": (os.path.join("ui", "app.js"), "text/javascript; charset=utf-8"),
 }
@@ -35,8 +38,14 @@ def log(text: str) -> None:
 
 
 class Gate:
-    def __init__(self, env=None):
-        self.settings = gate.Settings(env)
+    def __init__(self, env=None, geo: geoip.GeoIP | None = None, store: history.History | None = None):
+        env_map = os.environ if env is None else env
+        self.settings = gate.Settings(env_map)
+        self.geo = geo if geo is not None else geoip.GeoIP.load(os.path.join(HERE, "geoip-v4.bin.gz"))
+        data_dir = env_map.get("AUTOMATON_APP_DATA_DIR", "").strip()
+        self.history = store if store is not None else history.History(
+            os.path.join(data_dir, "history.sqlite3") if data_dir else None
+        )
         self.lock = threading.Lock()
         self.cached: tuple[float, dict] | None = None
 
@@ -46,11 +55,30 @@ class Gate:
             if self.cached and now - self.cached[0] < CACHE_SECONDS:
                 return self.cached[1]
             read = gate.read_server if self.settings.managed else gate.read_database
-            status, figures, message = read(self.settings, now)
-            if status != "ok":
+            status, figures, message = read(self.settings, now, geo=self.geo)
+            origins = None
+            if status == "ok" and figures:
+                self.history.record(figures["jails"], now)
+                now_o = gate.origins_from_jails(figures["jails"])
+                day_o = gate.format_origins(self.history.origins_since(now - gate.DAY))
+                week_o = gate.format_origins(self.history.origins_since(now - gate.WEEK))
+                origins = {"now": now_o, "day": day_o or now_o, "week": week_o or day_o or now_o}
+            elif status != "ok":
                 log(f"no figures: {status}: {message}")
-            self.cached = (now, gate.view(status, figures, message, now))
+            self.cached = (now, gate.view(status, figures, message, now, origins=origins))
             return self.cached[1]
+
+    def ip_detail(self, raw_ip: str) -> dict | None:
+        ip = gate._address(raw_ip)
+        if not ip:
+            return None
+        code = self.geo.lookup(ip)
+        return {
+            "ip": ip,
+            "country": code,
+            "countryName": geoip.country_name(code),
+            "history": self.history.ip_summary(ip, time.time()),
+        }
 
     def allowed(self, headers) -> bool:
         """Inside Automaton the platform proxy has signed the visitor in. Outside it anyone could send those
@@ -84,10 +112,11 @@ def make_handler(app: Gate):
             self.send_body(status, json.dumps(payload).encode(), "application/json")
 
         def do_GET(self):  # noqa: N802
-            path = urlsplit(self.path).path
+            parsed = urlsplit(self.path)
+            path = parsed.path
             if path == "/health":
                 return self.send_body(200, b"ok", "text/plain")
-            if path in ("/api/state", "/api/home-card", "/api/mode"):
+            if path in ("/api/state", "/api/home-card", "/api/mode", "/api/ip"):
                 if path == "/api/mode":  # lets the page ask for the token before it has any figures
                     return self.json(200, {"managed": app.settings.managed,
                                            "tokenSet": len(app.settings.admin_token) >= gate.MIN_ADMIN_TOKEN})
@@ -96,6 +125,10 @@ def make_handler(app: Gate):
                     usable = len(app.settings.admin_token) >= gate.MIN_ADMIN_TOKEN
                     return self.json(401, {"error": "Wrong or missing admin token" if usable else
                                            f"Set ADMIN_TOKEN (at least {gate.MIN_ADMIN_TOKEN} characters) to open Gate Keeper outside Automaton"})
+                if path == "/api/ip":
+                    addr = (parse_qs(parsed.query).get("address") or [""])[0]
+                    detail = app.ip_detail(addr)
+                    return self.json(200, detail) if detail else self.json(400, {"error": "Invalid IP address"})
                 state = app.state()
                 return self.json(200, gate.build_card(state) if path == "/api/home-card" else state)
             entry = STATIC.get(path)

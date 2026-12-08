@@ -18,7 +18,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_permissions_come_from_the_manifest(self):
         app = next(a for a in g.build()["apps"] if a["id"] == "offsite-backup")
-        self.assertEqual(app["permissions"], ["backups:read", "backups:run", "notify:email"])
+        self.assertEqual(app["permissions"], ["backups:read", "backups:run", "backups:restore", "apps:read-status", "notify:email"])
 
     def test_only_flagged_apps_are_recommended(self):
         apps = {a["id"]: a for a in g.build()["apps"]}
@@ -54,7 +54,6 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(apps["ghost"]["icon"], "icon.svg")
         self.assertEqual(apps["ghost"]["screenshots"], ["screenshots/01-blog.png"])
         self.assertEqual(apps["server-console"]["icon"], "icon.svg")
-        self.assertNotIn("icon", apps["heartbeat"])
 
     def test_icon_and_screenshot_paths_are_checked(self):
         entry = {"id": "x", "name": "X", "summary": "s", "category": "C", "folder": "publishing/ghost", "commit": "a" * 40, "minServerVersion": "1.2.3"}

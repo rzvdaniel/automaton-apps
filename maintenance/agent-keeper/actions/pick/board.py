@@ -24,6 +24,7 @@ BOARD = re.compile(r"^([A-Za-z0-9_.\-]+)/([0-9]{1,6})$")
 NOT_SHAPED_COMMENT = "Moved back to Inbox: the issue has the needs-shape label or no Done when section. Add a Done when, then move the card to Ready for agents."
 
 QUEUE_LABEL = "queue-when-unblocked"
+MAX_CARDS = 3000
 
 
 class BoardError(RuntimeError):
@@ -40,25 +41,10 @@ class Config:
     runner_repo: str = ""
     pool: list = field(default_factory=lambda: parse_pool(DEFAULT_POOL))
     pool_notice: str = ""
-    verify_enabled: bool = True
-    api_base_url: str = ""
-    api_key: str = ""
-    review_cli: str = "claude"
-    review_model: str = "opus"
-    finish_runner: str = ""
-
-    def review_problem(self) -> str:
-        """Why the review settings cannot work, or "". The finish step runs on GitHub-hosted runners unless AGENT_FINISH_RUNNER names a self-hosted one, and only Claude Code is installed there."""
-        return review_problem(self.review_cli, self.finish_runner)
 
     def dispatch_inputs(self, agent: "Agent") -> dict:
-        """Implementation on the agent's default model; the review and security pass run on the review settings (AGENT_REVIEW_CLI/AGENT_REVIEW_MODEL), whatever tool wrote the code."""
-        return {"agent_cli": agent.cli, "agent_model": agent.model, "review_cli": self.review_cli, "review_model": self.review_model}
-
-    def verify_dispatch_inputs(self, agent: "Agent", version: str = "") -> dict:
-        """Inputs for verify-release.yml: version plus the tool and the strong model of the chosen agent."""
-        pairs = {"version": version, "agent_cli": agent.cli, "agent_model": agent.strong}
-        return {k: v for k, v in pairs.items() if v}
+        """Implementation on the agent's default model; the review and security pass run on the entry's reviewer, whatever tool wrote the code."""
+        return {"agent_cli": agent.cli, "agent_model": agent.model, "review_cli": agent.review_cli, "review_model": agent.review_model}
 
     @classmethod
     def from_env(cls, env) -> "Config":
@@ -76,23 +62,8 @@ class Config:
             raise BoardError("AGENT_PARALLEL must be 1 or 2.")
         runner_repo = (env.get("AGENT_REPO") or "").strip().removeprefix("https://github.com/").strip("/")
         pool, notice = pool_from_env(env)
-        verify_raw = (env.get("VERIFY_ENABLED") or "true").strip().lower()
-        if verify_raw in ("true", "on", "1"):
-            verify_enabled = True
-        elif verify_raw in ("false", "off", "0"):
-            verify_enabled = False
-        else:
-            raise BoardError("VERIFY_ENABLED must be true or false.")
-        review_cli = (env.get("AGENT_REVIEW_CLI") or "").strip().lower() or "claude"
-        review_model = (env.get("AGENT_REVIEW_MODEL") or "").strip() or ("opus" if review_cli == "claude" else "")
-        if review_cli not in CLIS:
-            raise BoardError("AGENT_REVIEW_CLI must be claude, agy or muse.")
-        if not review_model or not MODEL_NAME.match(review_model):
-            raise BoardError("AGENT_REVIEW_MODEL must be set to a model name of the review tool.")
-        api_base_url = (env.get("AUTOMATON_API_URL") or env.get("API_BASE_URL") or "").strip().rstrip("/")
         return cls(token, match.group(1), int(match.group(2)), repos, int(raw), runner_repo,
-                   pool, notice, verify_enabled, api_base_url, (env.get("APP_AUTOMATON_API_KEY") or "").strip(),
-                   review_cli, review_model, (env.get("AGENT_FINISH_RUNNER") or "").strip())
+                   pool, notice)
 
     def full(self, repo: str) -> str:
         return repo if "/" in repo else f"{self.owner}/{repo}"
@@ -102,54 +73,57 @@ MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$")
 CLIS = ("claude", "agy", "muse")
 TOOL_NAMES = {"claude": "Claude Code", "agy": "Antigravity", "muse": "Muse Code"}
 CLAUDE_ALIASES = ("sonnet", "opus", "haiku")
-DEFAULT_POOL = "claude:sonnet:opus"
+DEFAULT_POOL = "claude:sonnet/claude:opus"
 LIMITS_VARIABLE = "AGENT_LIMITS"  # a repository variable on the home repository: {"claude": <epoch seconds the limit ends>}
 LEGACY_KEYS = ("AGENT_CLI", "AGENT_MODEL", "AGENT_REVIEW_CLI", "AGENT_REVIEW_MODEL", "AGENT_FALLBACK_CLI", "AGENT_FALLBACK_MODEL",
                "AGENT_VERIFY_CLI", "AGENT_VERIFY_MODEL")
-
-
-HOSTED_RUNNER = re.compile(r"^(ubuntu|windows|macos)-", re.I)
-
-
-def review_problem(review_cli: str, finish_runner: str) -> str:
-    """The finish step runs on a GitHub-hosted runner when AGENT_FINISH_RUNNER is empty or a hosted label (ubuntu-latest, ...); only claude runs there."""
-    runner = (finish_runner or "").strip()
-    hosted = not runner or bool(HOSTED_RUNNER.match(runner))
-    if hosted and review_cli != "claude":
-        return (f"AGENT_REVIEW_CLI={review_cli} needs a self-hosted runner for the finish step: set AGENT_FINISH_RUNNER to one, "
-                "or use claude on hosted runners. No card is started until this is fixed.")
-    return ""
 
 
 @dataclass(frozen=True)
 class Agent:
     cli: str
     model: str
-    strong: str
+    review_cli: str
+    review_model: str
+
+    @property
+    def strong(self) -> str:
+        return self.review_model
 
 
 def parse_pool(raw: str) -> list:
-    """AGENT_POOL: agents in order of preference, separated by commas or spaces, each cli:model:strong (for example claude:sonnet:opus)."""
+    """AGENT_POOL: entries in order of preference, separated by commas or spaces, each tool:model/reviewtool:reviewmodel (for example
+    muse:muse-spark-1.3-contributor/claude:opus). The old tool:model:strong still parses as tool:model/tool:strong."""
     agents = []
     for item in (raw or "").replace(",", " ").split():
-        parts = item.split(":")
-        if len(parts) != 3 or not all(parts):
-            raise BoardError(f"AGENT_POOL entry {item!r} must look like cli:model:strong, for example claude:sonnet:opus.")
-        cli, model, strong = parts[0].lower(), parts[1], parts[2]
-        if cli not in CLIS:
-            raise BoardError(f"AGENT_POOL entry {item!r}: the tool must be claude, agy or muse.")
-        for name in (model, strong):
+        example = "for example claude:sonnet/claude:opus"
+        if "/" in item:
+            halves = item.split("/")
+            pairs = [h.split(":") for h in halves]
+            if len(halves) != 2 or any(len(p) != 2 or not all(p) for p in pairs):
+                raise BoardError(f"AGENT_POOL entry {item!r} must look like tool:model/reviewtool:reviewmodel, {example}.")
+            (cli, model), (review_cli, review_model) = pairs
+        else:
+            parts = item.split(":")
+            if len(parts) != 3 or not all(parts):
+                raise BoardError(f"AGENT_POOL entry {item!r} must look like tool:model/reviewtool:reviewmodel, {example}.")
+            cli, model, review_model = parts
+            review_cli = cli
+        cli, review_cli = cli.lower(), review_cli.lower()
+        for tool, name in ((cli, model), (review_cli, review_model)):
+            if tool not in CLIS:
+                raise BoardError(f"AGENT_POOL entry {item!r}: the tool must be claude, agy or muse.")
             if not MODEL_NAME.match(name):
                 raise BoardError(f"AGENT_POOL entry {item!r} has characters that are not allowed.")
-            if cli == "claude" and name not in CLAUDE_ALIASES and not name.startswith("claude-"):
+            if tool == "claude" and name not in CLAUDE_ALIASES and not name.startswith("claude-"):
                 raise BoardError(f"AGENT_POOL entry {item!r}: {name} is not a Claude model.")
-            if cli == "agy" and name in CLAUDE_ALIASES:
+            if tool == "agy" and name in CLAUDE_ALIASES:
                 raise BoardError(f"AGENT_POOL entry {item!r}: {name} is a Claude alias, not an agy model.")
-            if cli == "muse" and not name.startswith("muse-"):
+            if tool == "muse" and not name.startswith("muse-"):
                 raise BoardError(f"AGENT_POOL entry {item!r}: {name} is not a Muse model (they start with muse-, for example muse-spark-1.3).")
         if any(a.cli == cli for a in agents):
             raise BoardError(f"AGENT_POOL lists {cli} twice; each tool is one agent.")
-        agents.append(Agent(cli, model, strong))
+        agents.append(Agent(cli, model, review_cli, review_model))
     return agents
 
 
@@ -159,20 +133,19 @@ def pool_from_env(env) -> tuple:
     raw = (env.get("AGENT_POOL") or "").strip()
     old = [k for k in LEGACY_KEYS if (env.get(k) or "").strip()]
     if raw:
-        old = [k for k in old if not k.startswith("AGENT_REVIEW_")]  # the review settings are live again
         return parse_pool(raw), (("The old settings " + ", ".join(old) + " are ignored; remove them.") if old else "")
     if not old:
         return parse_pool(DEFAULT_POOL), ""
     cli = (env.get("AGENT_CLI") or "claude").strip().lower()
     model = (env.get("AGENT_MODEL") or "").strip() or ("sonnet" if cli == "claude" else "")
     review_cli = (env.get("AGENT_REVIEW_CLI") or cli).strip().lower()
-    strong = (env.get("AGENT_REVIEW_MODEL") or "").strip() if review_cli == cli else ""
-    strong = strong or ("opus" if cli == "claude" else model)
+    review_model = (env.get("AGENT_REVIEW_MODEL") or "").strip() or ("opus" if review_cli == "claude" else model)
+    entry = f"{cli}:{model}/{review_cli}:{review_model}"
     try:
-        pool = parse_pool(f"{cli}:{model}:{strong}")
+        pool = parse_pool(entry)
     except BoardError:
         return parse_pool(DEFAULT_POOL), f"The old agent settings could not be migrated; using AGENT_POOL={DEFAULT_POOL}. Set AGENT_POOL in this app's Settings."
-    return pool, f"Migrated from {', '.join(old)} to AGENT_POOL={cli}:{model}:{strong}. Set AGENT_POOL in this app's Settings and remove the old settings."
+    return pool, f"Migrated from {', '.join(old)} to AGENT_POOL={entry}. Set AGENT_POOL in this app's Settings and remove the old settings."
 
 
 _LIMIT_WORDS = re.compile(r"usage limit|(5-hour|weekly|session) limit reached|hit your limit|reached your .{0,30}limit|out of (extra )?usage", re.I)
@@ -299,7 +272,7 @@ def no_agent_message(config, until, busy, then: str = "nothing picked") -> str:
 
 def limit_states(config, limits: dict, now: float) -> list:
     """For the Overview: one row per agent, available or limited until a time."""
-    return [{"cli": a.cli, "name": TOOL_NAMES.get(a.cli, a.cli), "model": a.model, "strong": a.strong,
+    return [{"cli": a.cli, "name": TOOL_NAMES.get(a.cli, a.cli), "model": a.model, "strong": a.review_model, "reviewCli": a.review_cli,
              "limitedUntil": limits[a.cli] if limits.get(a.cli, 0) > now else None} for a in config.pool]
 
 
@@ -388,7 +361,7 @@ class GitHub:
 PROJECT_FIELDS = """
 id
 field(name: "Status") { ... on ProjectV2SingleSelectField { id options { id name } } }
-items(first: 100) { nodes {
+items(first: 100, after: $after) { totalCount pageInfo { hasNextPage endCursor } nodes {
   id
   status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
   content { ... on Issue {
@@ -396,22 +369,30 @@ items(first: 100) { nodes {
     labels(first: 30) { nodes { name } }
     comments(last: 30) { nodes { author { login } body createdAt url } }
     closedByPullRequestsReferences(first: 5, includeClosedPrs: true) { nodes { number url state mergedAt createdAt headRefName reviews(last: 10) { nodes { state body createdAt authorAssociation } } } }
-    timelineItems(last: 20, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { ... on CrossReferencedEvent { source { ... on PullRequest { number url state mergedAt createdAt headRefName reviews(last: 10) { nodes { state body createdAt authorAssociation } } } } } } }
+    timelineItems(last: 20, itemTypes: [CROSS_REFERENCED_EVENT]) { nodes { ... on CrossReferencedEvent { source { ... on PullRequest { number url state mergedAt createdAt headRefName body reviews(last: 10) { nodes { state body createdAt authorAssociation } } } } } } }
     labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } }
   } }
 } }
 """
-QUERY = "query($login: String!, $number: Int!) { repositoryOwner(login: $login) { ... on User { projectV2(number: $number) { %s } } ... on Organization { projectV2(number: $number) { %s } } } }" % (PROJECT_FIELDS, PROJECT_FIELDS)
+QUERY = "query($login: String!, $number: Int!, $after: String) { repositoryOwner(login: $login) { ... on User { projectV2(number: $number) { %s } } ... on Organization { projectV2(number: $number) { %s } } } }" % (PROJECT_FIELDS, PROJECT_FIELDS)
 
 
 def load_board(gh: GitHub, config: Config) -> dict:
     """The board as {"id", "field", "options", "cards"}; cards are issues in board order, with the status, labels and any pull request."""
-    owner = (gh.graphql(QUERY, {"login": config.owner, "number": config.number}) or {}).get("repositoryOwner") or {}
-    project = owner.get("projectV2")
-    if not project:
-        raise BoardError(f"Board {config.owner}/{config.number} was not found.")
+    nodes, after = [], None
+    for _ in range(MAX_CARDS // 100):
+        owner = (gh.graphql(QUERY, {"login": config.owner, "number": config.number, "after": after}) or {}).get("repositoryOwner") or {}
+        project = owner.get("projectV2")
+        if not project:
+            raise BoardError(f"Board {config.owner}/{config.number} was not found.")
+        items = project.get("items") or {}
+        nodes += items.get("nodes") or []
+        page = items.get("pageInfo") or {}
+        after = page.get("endCursor")
+        if not page.get("hasNextPage") or not after:
+            break
     cards = []
-    for node in (project.get("items") or {}).get("nodes") or []:
+    for node in nodes:
         issue = node.get("content") or {}
         if not issue.get("number"):
             continue
@@ -435,6 +416,10 @@ def load_board(gh: GitHub, config: Config) -> dict:
         })
     status_field = project.get("field") or {}
     return {"id": project["id"], "field": status_field.get("id"), "options": {o["name"]: o["id"] for o in status_field.get("options") or []}, "cards": cards}
+
+
+def unread_note(total: int, read: int) -> str:
+    return f"board has {total} cards, only {read} are read" if total > read else ""
 
 
 def run_prs(card: dict) -> list:
@@ -484,156 +469,6 @@ def failure_comment(card: dict) -> dict | None:
     """The last comment the agent workflow posted about a failed run."""
     found = [c for c in card["comments"] if (c.get("body") or "").startswith("Agent run ")]
     return found[-1] if found else None
-
-
-AGENT_RUN = re.compile(r"^Agent run:\s*tool\s+(?P<tool>[A-Za-z0-9_.\-]+)(?:,\s*model\s+(?P<model>[A-Za-z0-9][A-Za-z0-9._:/\-]*))?,\s*(?P<min>[0-9]+(?:\.[0-9]+)?)\s*min,\s*"
-                       r"fallback:\s*(?P<fallback>yes|no),\s*exit\s+(?P<exit>-?[0-9]+)\.?\s*$", re.I)
-
-
-def parse_agent_run(body: str) -> dict | None:
-    """The record line the implementer step comments on an issue (automaton#1866):
-    "Agent run: tool claude, model sonnet, 12 min, fallback: yes, exit 0." Anything else, a failure note included, is None."""
-    for line in (body or "").splitlines():
-        match = AGENT_RUN.match(line.strip())
-        if match:
-            return {"tool": match["tool"].lower(), "model": match["model"] or "", "minutes": float(match["min"]),
-                    "fallback": match["fallback"].lower() == "yes", "exit": int(match["exit"])}
-    return None
-
-
-def agent_records(cards: list) -> list:
-    """Every record line found in the cards' recent comments, newest first, with the card and its pull request."""
-    found = []
-    for card in cards:
-        prs = run_prs(card)
-        pr = prs[-1] if prs else None
-        for comment in card["comments"]:
-            record = parse_agent_run(comment.get("body") or "")
-            at = _ts(comment.get("createdAt"))
-            if not record or not at:
-                continue
-            record.update(repo=card["repo"], short=card["short"], number=card["number"], title=card["title"], url=card["url"], at=at,
-                          pr={"number": pr["number"], "url": pr.get("url") or "", "state": pr.get("state") or ""} if pr else None)
-            record["result"] = "success" if record["exit"] == 0 and pr else "failed"
-            found.append(record)
-    return sorted(found, key=lambda r: -r["at"])
-
-
-def pr_pill(pr: dict | None) -> dict | None:
-    """What the Next up pill says about a card's pull request: PR merged (the issue is still open, so it waits for the rest), PR open or PR closed."""
-    if not pr:
-        return None
-    state = (pr.get("state") or "").upper()
-    if state == "MERGED" or pr.get("mergedAt"):
-        return {"label": "PR merged", "tone": "ok", "note": "waits for the rest of the issue"}
-    if state == "CLOSED":
-        return {"label": "PR closed", "tone": "warning", "note": ""}
-    return {"label": "PR open", "tone": "", "note": ""}
-
-
-OFF_BOARD_DAYS = 8  # covers this week's usage window
-_off_board_cache: dict = {}  # (repo, number) -> (fetched at, issue node); a pass runs every 10 minutes, so entries live that long
-OFF_BOARD_TTL = 600
-PR_FIELDS = "number url state mergedAt createdAt"
-
-
-def _off_board_issues(gh: GitHub, wanted: list, now: float) -> dict:
-    """{(repo, number): issue node} for issues that left the board, one GraphQL call for the ones not fetched in the last 10 minutes."""
-    missing = [key for key in wanted if not (_off_board_cache.get(key) and now - _off_board_cache[key][0] < OFF_BOARD_TTL)]
-    if missing:
-        parts = []
-        for i, (repo, number) in enumerate(missing):
-            owner, name = repo.split("/")
-            parts.append(f'r{i}: repository(owner: "{owner}", name: "{name}") {{ issue(number: {int(number)}) {{ title url '
-                         f"closedByPullRequestsReferences(first: 5, includeClosedPrs: true) {{ nodes {{ {PR_FIELDS} }} }} "
-                         f"timelineItems(last: 20, itemTypes: [CROSS_REFERENCED_EVENT]) {{ nodes {{ ... on CrossReferencedEvent {{ source {{ ... on PullRequest {{ {PR_FIELDS} }} }} }} }} }} }} }}")
-        data = gh.graphql("query { " + " ".join(parts) + " }", {}) or {}
-        for i, key in enumerate(missing):
-            _off_board_cache[key] = (now, ((data.get(f"r{i}") or {}).get("issue")) or {})
-    return {key: _off_board_cache[key][1] for key in wanted if key in _off_board_cache}
-
-
-def off_board_records(gh: GitHub, config: Config, board_cards: list, now: float) -> list:
-    """Record lines of issues that left the board or closed (their card is gone, so agent_records never sees them): the recent
-    "Agent run:" comments of each repository in one call, the pull requests of those issues in one more."""
-    from datetime import datetime, timezone
-    since = datetime.fromtimestamp(now - OFF_BOARD_DAYS * 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    known = {(c["repo"], c["number"]) for c in board_cards}
-    found = []
-    for short in config.repos:
-        repo = config.full(short)
-        comments = []
-        try:
-            for page in (1, 2, 3):  # busy repositories have more than 100 comments a week; the newest 300 cover the runs
-                chunk = gh.get(f"/repos/{repo}/issues/comments?since={since}&sort=created&direction=desc&per_page=100&page={page}")
-                comments += chunk if isinstance(chunk, list) else []
-                if not isinstance(chunk, list) or len(chunk) < 100:
-                    break
-        except BoardError:
-            pass
-        for comment in comments:
-            number = str(comment.get("issue_url") or "").rsplit("/", 1)[-1]
-            if number.isdigit() and (repo, int(number)) not in known and parse_agent_run(comment.get("body") or ""):
-                found.append((repo, int(number), {"body": comment["body"], "createdAt": comment.get("created_at")}))
-    if not found:
-        return []
-    try:
-        issues = _off_board_issues(gh, sorted({(r, n) for r, n, _ in found}), now)
-    except BoardError:
-        issues = {}
-    cards = []
-    for repo, number, comment in found:
-        node = issues.get((repo, number)) or {}
-        prs = {pr["number"]: pr for pr in (node.get("closedByPullRequestsReferences") or {}).get("nodes") or [] if pr}
-        for event in (node.get("timelineItems") or {}).get("nodes") or []:
-            pr = (event or {}).get("source") or {}
-            if pr.get("number"):
-                prs.setdefault(pr["number"], pr)
-        record = parse_agent_run(comment["body"]) or {}
-        at = _ts(comment["createdAt"]) or 0
-        # the run's own pull request was opened while it ran: not before it started, not long after it ended (a later one mentioning the issue is another run's)
-        own = [p for p in prs.values() if not _ts(p.get("createdAt")) or _ts(p["createdAt"]) <= at + 600]
-        cards.append({"repo": repo, "short": repo.split("/")[-1], "number": number, "title": node.get("title") or "", "url": node.get("url") or f"https://github.com/{repo}/issues/{number}",
-                      "comments": [comment], "prs": sorted(own, key=lambda p: p["number"]), "started": at - record.get("minutes", 0) * 60 - 300})
-    return agent_records(cards)
-
-
-def _median(values: list):
-    ordered = sorted(values)
-    if not ordered:
-        return None
-    mid = len(ordered) // 2
-    return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
-
-
-def tool_summary(records: list) -> dict:
-    """Per tool: runs, median minutes, runs that opened a pull request, runs that ran as the fallback."""
-    out = {}
-    for record in records:
-        item = out.setdefault(record["tool"], {"runs": 0, "minutes": [], "prs": 0, "fallbacks": 0})
-        item["runs"] += 1
-        item["minutes"].append(record["minutes"])
-        item["prs"] += 1 if record["pr"] else 0
-        item["fallbacks"] += 1 if record["fallback"] else 0
-    return {tool: {"runs": v["runs"], "median": _median(v["minutes"]), "prs": v["prs"], "fallbacks": v["fallbacks"]} for tool, v in out.items()}
-
-
-def tool_usage(records: list, now: float) -> dict:
-    """Per tool, from the records alone: today (since 00:00 UTC), the last 5 hours and this week (since Monday 00:00 UTC), as runs and busy
-    minutes. A run's busy time is the part of [end - minutes, end] inside the window."""
-    from datetime import datetime, timezone
-    day = datetime.fromtimestamp(now, timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    windows = {"today": day.timestamp(), "hours5": now - 5 * 3600, "week": day.timestamp() - day.weekday() * 86400}
-    out = {}
-    for record in records:
-        item = out.setdefault(record["tool"], {name: {"runs": 0, "busy": 0.0, "prs": 0} for name in windows})
-        end, start = record["at"], record["at"] - record["minutes"] * 60
-        for name, since in windows.items():
-            if end >= since:
-                item[name]["runs"] += 1
-                item[name]["prs"] += 1 if record["pr"] else 0
-            item[name]["busy"] += max(0.0, min(end, now) - max(start, since)) / 60
-    return {tool: {name: {"runs": w["runs"], "busyMinutes": round(w["busy"], 1), "prs": w["prs"]} for name, w in item.items()} for tool, item in out.items()}
 
 
 def area(card: dict) -> str | None:
@@ -805,60 +640,6 @@ def start(gh: GitHub, config: Config, board: dict, card: dict, agent: Agent, bra
         pass
 
 
-def retry(gh: GitHub, config: Config, repo: str, number: int) -> str:
-    """Run again: removes agent:failed and starts the card when a slot is free; otherwise it waits in Ready for its turn."""
-    board = load_board(gh, config)
-    card = next((c for c in board["cards"] if c["repo"] == repo and c["number"] == number), None)
-    if not card or card["short"] not in config.repos:
-        raise BoardError("That card is not on the board.")
-    if "agent:failed" not in card["labels"]:
-        raise BoardError("That card has not failed.")
-    gh.request("DELETE", f"/repos/{repo}/issues/{number}/labels/agent:failed")
-    card["labels"].remove("agent:failed")
-    if not shaped(card):
-        raise BoardError("The card has no Done when, so it cannot start.")
-    holders = [c for c in running_cards(board, config) if c is not card]
-    if len(running_issues(gh, config)) >= config.parallel or len(holders) >= config.parallel:
-        if card["status"] != READY:
-            move(gh, board, card, READY)
-        names = ", ".join(f"{c['short']}#{c['number']}" for c in holders) or "Another run"
-        return f"{names} is in Running; the card is back in Ready for agents and starts when Running is free."
-    import time
-    busy = busy_tools(config, board, running_issues(gh, config))
-    agent, until = choose_agent(config, read_limits(gh, config), time.time(), busy)
-    if not agent:
-        if card["status"] != READY:
-            move(gh, board, card, READY)
-        return no_agent_message(config, until, busy, "the card waits in Ready for agents")
-    start(gh, config, board, card, agent)
-    return "Started."
-
-
-def stop_run(gh: GitHub, config: Config, repo: str, number: int, run_id: int) -> str:
-    """Cancels a running agent run and puts its card back in Ready for agents with a comment. Only a run that is in flight can be named."""
-    active = active_workflow_runs(gh, config)
-    if not any(r.get("id") == run_id for r in active):
-        raise BoardError("That run is not running any more.")
-    mine = [{"id": r.get("id"), "title": r.get("display_title") or r.get("name") or "", "endedAt": None} for r in active]
-    if _run_for({"number": number}, mine, len(running_issues(gh, config))) != run_id:
-        raise BoardError("That run does not belong to this card.")
-    board = load_board(gh, config)
-    card = next((c for c in board["cards"] if c["repo"] == repo and c["number"] == number), None)
-    if not card or card["short"] not in config.repos:
-        raise BoardError("That card is not on the board.")
-    gh.request("POST", f"/repos/{config.full(HOME_REPO)}/actions/runs/{run_id}/cancel")
-    try:
-        gh.request("DELETE", f"/repos/{repo}/issues/{number}/labels/agent:go")
-    except BoardError:
-        pass  # already gone
-    try:
-        move(gh, board, card, READY)
-    except BoardError:
-        pass
-    gh.request("POST", f"/repos/{repo}/issues/{number}/comments", {"body": "Agent run stopped from Agent Keeper; the card is back in Ready for agents."})
-    return "Run stopped; the card is back in Ready for agents."
-
-
 TRUSTED_LOGINS = {"rzvdaniel", "rzvdaniel-bot"}
 NEXT_ROUND = re.compile(r"next round", re.I)
 
@@ -867,8 +648,10 @@ def merged_pr_blocking(card: dict) -> dict | None:
     """A merged pull request that already did the card's work (it closes the issue or is on the card's own agent/<N>- branch), or None. A "next round" comment from the owner or the bot that is newer
     than the merge means the work goes on, so then nothing blocks. A merge time that is unknown counts as older than any comment."""
     own = f"agent/{card['number']}-"
+    part_of = re.compile(r"\bpart of\s+(\S+/\S+)?#%d\b" % card["number"], re.I)
     merged = [p for p in card["prs"] if p.get("state") == "MERGED"
-              and (p.get("closes") or str(p.get("headRefName") or "").startswith(own))]  # a mention or "Part of #N" does not
+              and (p.get("closes") or (str(p.get("headRefName") or "").startswith(own)
+                                       and not part_of.search(p.get("body") or "")))]  # a mention or "Part of #N" does not
     if not merged:
         return None
     pr = max(merged, key=lambda p: _ts(p.get("mergedAt")) or 0)
@@ -878,6 +661,11 @@ def merged_pr_blocking(card: dict) -> dict | None:
                 and (_ts(c.get("createdAt")) or 0) > merged_at:
             return None
     return pr
+
+
+def merged_skip_comment(pr: dict) -> str:
+    return (f"Agent Keeper skips this Ready card: PR #{pr['number']} already merged and closes it. "
+            "Close the issue if the work is done; otherwise change the PR to \"Part of\" or file a new issue.")
 
 
 def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") -> dict:
@@ -896,9 +684,6 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
         active_home = home_running[:untracked]
     active_home_ids = {c["item"] for c in active_home}
     result["moved"] += queue_unblocked(gh, board, config)
-    if config.review_problem():
-        result["message"] = config.review_problem()
-        return result
     if not runner_ok(gh, config):
         result["message"] = "The runner is not set up yet; nothing picked."
         return result
@@ -914,13 +699,13 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
     if len(taken) >= config.parallel:
         result["message"] = "An agent:go issue is open; nothing to pick."
         return result
+    import time
+    now = time.time()
+    limits = learn_limits(gh, config, board, now)
     holders = running_cards(board, config)
     if len(holders) >= config.parallel:
         result["message"] = ", ".join(f"{c['short']}#{c['number']}" for c in holders) + " is in Running; nothing to pick until it leaves."
         return result
-    import time
-    now = time.time()
-    limits = learn_limits(gh, config, board, now)
     busy = busy_tools(config, board, taken)
     agent, until = choose_agent(config, limits, now, busy)
     if not agent:
@@ -967,8 +752,13 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
             continue
         if "agent:failed" in card["labels"]:
             continue
-        if merged_pr_blocking(card):
-            continue  # its own PR already merged: the card is not started again, and Agent Keeper does not move it (#2034)
+        blocking = merged_pr_blocking(card)
+        if blocking:
+            # its own PR already merged: the card is not started again, and Agent Keeper does not move it (#2034). Say why once.
+            said = merged_skip_comment(blocking)
+            if not any((c.get("body") or "") == said for c in card["comments"]):
+                gh.request("POST", f"/repos/{card['repo']}/issues/{card['number']}/comments", {"body": said})
+            continue
         if taken and (not area(card) or area(card) in running_areas):
             continue  # a second run starts only in another area than the one running
         start(gh, config, board, card, agent)
@@ -979,33 +769,12 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
     return result
 
 
-VERSION = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-
-
-def server_version(api_base_url: str, api_key: str = "") -> str:
-    """Installed server version from the authenticated GET /api/server/health (needs server:read), or empty string."""
-    if not api_base_url or not api_key or not api_base_url.startswith(("http://", "https://")):
-        return ""
-    try:
-        req = Request(f"{api_base_url.rstrip('/')}/api/server/health",
-                      headers={"User-Agent": USER_AGENT, "Authorization": f"Bearer {api_key}", "Accept": "application/json"})
-        with build_opener(_NoRedirect()).open(req, timeout=10) as response:
-            data = json.loads(response.read(65536).decode("utf-8"))
-    except (HTTPError, URLError, OSError, ValueError):
-        return ""
-    server = data.get("server") if isinstance(data, dict) else None
-    version = str(server.get("version") or "").strip() if isinstance(server, dict) else ""
-    return version if VERSION.match(version) else ""
-
-
-def verify_runs(gh: GitHub, config: Config, strict: bool = False) -> list:
-    """Recent runs of verify-release.yml on HOME_REPO; strict raises BoardError instead of answering empty."""
+def verify_runs(gh: GitHub, config: Config) -> list:
+    """Recent runs of verify-release.yml on HOME_REPO (empty when GitHub cannot be read)."""
     try:
         listing = gh.get(f"/repos/{config.full(HOME_REPO)}/actions/workflows/verify-release.yml/runs?per_page=20") or {}
         return listing.get("workflow_runs") or []
     except BoardError:
-        if strict:
-            raise
         return []
 
 
@@ -1014,46 +783,29 @@ def verify_running(runs: list) -> dict | None:
     return next((r for r in runs if r.get("status") != "completed"), None)
 
 
-def verify(gh: GitHub, config: Config, force: bool = False, get_version=None) -> dict:
-    """One pass of release verification: dispatch verify-release.yml when enabled, no agent:go runs, cards wait in Verify, and the installed version is not yet verified."""
-    if not config.verify_enabled and not force:
-        return {"started": False, "version": "", "message": "Verification off."}
-    if running_issues(gh, config) or active_workflow_runs(gh, config):
-        return {"started": False, "version": "", "message": "An agent:go issue is open; Verify is waiting."}
-    runs = verify_runs(gh, config, strict=True)
-    if verify_running(runs):
-        return {"started": False, "version": "", "message": "Release verification is already running."}
-    version = (get_version or (lambda: server_version(config.api_base_url, config.api_key)))()
-    if not force:
-        board = load_board(gh, config)
-        if not any(c["status"] == REVIEW and c["short"] in config.repos and c["open"] for c in board["cards"]):
-            return {"started": False, "version": "", "message": "No cards waiting in Verify."}
-        if not version:
-            return {"started": False, "version": "", "message": "Test server version is unknown."}
-        if any(r.get("status") == "completed" and version in (r.get("display_title") or "") for r in runs):
-            return {"started": False, "version": version, "message": f"Version {version} is already verified."}
-    import time
-    now = time.time()
-    agent, until = choose_agent(config, read_limits(gh, config), now)
-    if not agent:
-        return {"started": False, "version": version, "message": limit_message(config, until, "Verify is waiting")}
-    path = f"/repos/{config.full(HOME_REPO)}/actions/workflows/verify-release.yml/dispatches"
-    inputs = config.verify_dispatch_inputs(agent, version)
+def last_agent_run(gh: GitHub, config: Config):
+    """When the newest agent-issue.yml run on the home repository started (epoch seconds), or None when there is none. One request."""
+    listing = gh.get(f"/repos/{config.full(HOME_REPO)}/actions/workflows/agent-issue.yml/runs?per_page=1") or {}
+    runs = listing.get("workflow_runs") or []
+    return _ts(runs[0].get("run_started_at") or runs[0].get("created_at")) if runs else None
+
+
+def board_readable(gh: GitHub, config: Config) -> bool:
+    """True when GitHub accepts the token for the board (one GraphQL request); False when it refuses it. An unreachable GitHub raises BoardError."""
     try:
-        gh.request("POST", path, {"ref": "main", "inputs": inputs})
+        gh.graphql("query($login: String!, $number: Int!) { repositoryOwner(login: $login) { ... on User { projectV2(number: $number) { id } } ... on Organization { projectV2(number: $number) { id } } } }",
+                   {"login": config.owner, "number": config.number})
+        return True
     except BoardError as error:
-        if "HTTP 422" not in str(error) or not inputs:
-            raise
-        for fallback in ({"version": version} if version else {}, {}):
-            if fallback == inputs:
-                continue
-            try:
-                gh.request("POST", path, {"ref": "main", "inputs": fallback})
-                break
-            except BoardError as again:
-                if "HTTP 422" not in str(again) or not fallback:
-                    raise
-    return {"started": True, "version": version, "message": f"Started verification for {version}." if version else "Started verification."}
+        if "HTTP 401" in str(error) or "HTTP 403" in str(error) or "refused the board query" in str(error):
+            return False
+        raise
+
+
+def board_total(gh: GitHub, config: Config) -> int:
+    out = gh.graphql("query($login: String!, $number: Int!) { repositoryOwner(login: $login) { ... on User { projectV2(number: $number) { items(first: 1) { totalCount } } } ... on Organization { projectV2(number: $number) { items(first: 1) { totalCount } } } } }",
+                     {"login": config.owner, "number": config.number})
+    return int(((((out or {}).get("repositoryOwner") or {}).get("projectV2") or {}).get("items") or {}).get("totalCount") or 0)
 
 
 def token_scopes(gh: GitHub):
@@ -1082,86 +834,6 @@ def runner_registered(gh: GitHub, config: Config) -> bool:
     except BoardError:
         return True
     return any(any(label.get("name") == "agent" for label in r.get("labels") or []) for r in runners)
-
-
-def _run_for(card: dict, runs: list, taken: int):
-    """The id of the in-flight run that belongs to this card, or None when it cannot be told: the run's title names the issue number,
-    or there is exactly one run and one running card."""
-    active = [r for r in runs if r["endedAt"] is None]
-    named = [r for r in active if re.search(rf"(?<![0-9]){card['number']}(?![0-9])", r.get("title") or "")]
-    if len(named) == 1:
-        return named[0].get("id")
-    return active[0].get("id") if len(active) == 1 and taken == 1 else None
-
-
-def snapshot(gh: GitHub, config: Config, now: float | None = None) -> dict:
-    """What the Queue tab shows: running, failed, next up and the last runs of agent-issue.yml."""
-    import time
-    from datetime import datetime, timezone
-    now = now or time.time()
-    board = load_board(gh, config)
-    mine = [c for c in board["cards"] if c["short"] in config.repos and c["open"]]
-    taken = set(running_issues(gh, config))
-    limits = read_limits(gh, config)
-    agent_now = choose_agent(config, limits, now)[0]
-
-    def brief(card, **extra):
-        return dict({"repo": card["repo"], "short": card["short"], "number": card["number"], "title": card["title"], "url": card["url"],
-                     "pr": card["prs"][-1] if card["prs"] else None, "prPill": pr_pill(card["prs"][-1] if card["prs"] else None)}, **extra)
-    runs = []
-    try:
-        listing = gh.get(f"/repos/{config.full(HOME_REPO)}/actions/workflows/agent-issue.yml/runs?per_page=10") or {}
-        for run in listing.get("workflow_runs") or []:
-            started = _ts(run.get("run_started_at") or run.get("created_at"))
-            ended = _ts(run.get("updated_at"))
-            runs.append({"id": run.get("id"), "title": run.get("display_title") or run.get("name") or "", "result": run.get("conclusion") or run.get("status") or "",
-                         "url": run.get("html_url") or "", "startedAt": started, "endedAt": ended if run.get("status") == "completed" else None})
-    except BoardError:
-        pass
-    midnight = datetime.fromtimestamp(now, timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-    failed = []
-    for card in mine:
-        if "agent:failed" in card["labels"] and card["status"] in (READY, RUNNING):
-            comment = failure_comment(card) or {}
-            failed.append(brief(card, reason=(comment.get("body") or "")[:200], readUrl=comment.get("url") or card["url"],
-                                at=_ts(comment.get("createdAt"))))
-    mine_cards = [c for c in board["cards"] if c["short"] in config.repos]
-    records = sorted(agent_records(mine_cards) + off_board_records(gh, config, board["cards"], now), key=lambda r: -r["at"])
-    v_runs = verify_runs(gh, config)
-    v_active = verify_running(v_runs)
-    last_v = v_active or (v_runs[0] if v_runs else None)
-    verify_row = None
-    if last_v:
-        v_status = "running" if last_v.get("status") != "completed" else ("done" if last_v.get("conclusion") == "success" else "failed")
-        verify_row = {
-            "release": last_v.get("display_title") or last_v.get("name") or "",
-            "status": v_status,
-            "startedAt": _ts(last_v.get("run_started_at") or last_v.get("created_at")),
-            "endedAt": _ts(last_v.get("updated_at")) if last_v.get("status") == "completed" else None,
-            "url": last_v.get("html_url") or "",
-        }
-    agent_busy = bool(taken) or any(r["endedAt"] is None for r in runs)
-    has_verify_cards = any(c["status"] == REVIEW and c["short"] in config.repos and c["open"] for c in mine)
-    waiting = "pick" if v_active else ("verify" if (agent_busy and config.verify_enabled and has_verify_cards) else None)
-    return {
-        "records": records[:40],
-        "tools": tool_summary(records[:40]),
-        "usage": tool_usage(records, now),
-        "agent": {"tool": agent_now.cli if agent_now else config.pool[0].cli, "model": agent_now.model if agent_now else config.pool[0].model},
-        "pool": limit_states(config, limits, now),
-        "poolNotice": config.pool_notice,
-        "now": now,
-        "running": [brief(c, status=c["status"], started=_ts(next((r for r in runs if r["endedAt"] is None), {}).get("startedAt")),
-                          runId=_run_for(c, runs, len(taken)))
-                    for c in mine if (c["repo"], c["number"]) in taken],
-        "failed": failed,
-        "verify": [brief(c) for c in mine if c["status"] == REVIEW],
-        "ready": [brief(c, shaped=shaped(c)) for c in mine if c["status"] == READY and "agent:failed" not in c["labels"]],
-        "runs": runs,
-        "doneToday": sum(1 for r in runs if r["result"] == "success" and (r["endedAt"] or 0) >= midnight),
-        "parallel": config.parallel,
-        "verification": {"enabled": config.verify_enabled, "waiting": waiting, "run": verify_row},
-    }
 
 
 def _ts(value):

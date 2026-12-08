@@ -1,7 +1,11 @@
 {
   "name": "Backup Warden",
   "summary": "Copies your server's backups to another place, every night.",
-  "description": "Uploads each new encrypted backup to your own bucket (checks every 15 minutes; an upload that already exists is skipped). Failures and a stale off-site copy also go to an optional webhook. The page shows the newest backup, lists the off-site copies with a restore command for each, and lets a system administrator press Back up now and send off-site. It asks for backups:read, backups:run (start a backup; it cannot read the backup key) and notify:email.",
+  "icon": "icon.svg",
+  "screenshots": [
+    "screenshots/01-overview.jpg"
+  ],
+  "description": "Uploads each new encrypted backup to your own bucket (checks every 15 minutes; an upload that already exists is skipped). Failures and a stale off-site copy also go to an optional webhook. The page shows the newest backup, lists the off-site copies with a restore command for each, and lets a system administrator press Back up now and send off-site and set how many backups the server keeps and when the nightly one runs. It can also restore one app's data from a backup still on the server. It asks for backups:read, backups:run (start a backup; it cannot read the backup key), backups:restore, apps:read-status (app names) and notify:email.",
   "application": {
     "kind": "web",
     "description": "Copies each new encrypted server backup to S3-compatible storage within 15 minutes, and can start a backup now.",
@@ -14,6 +18,8 @@
     "permissions": [
       "backups:read",
       "backups:run",
+      "backups:restore",
+      "apps:read-status",
       "notify:email"
     ],
     "build": {
@@ -22,7 +28,7 @@
         "executable": "sh",
         "arguments": [
           "-c",
-          "python -m py_compile main.py backup.py offsite.py && mkdir -p dist/ui && cp main.py backup.py offsite.py index.html backup.js dist/ && cp ui/app.css ui/app.js dist/ui/"
+          "python -m py_compile main.py backup.py offsite.py && mkdir -p dist/ui && cp main.py backup.py offsite.py index.html backup.js restore.js dist/ && cp ui/app.css ui/app.js dist/ui/"
         ],
         "workingDirectory": "."
       },

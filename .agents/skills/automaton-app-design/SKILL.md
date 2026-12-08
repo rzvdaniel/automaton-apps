@@ -16,7 +16,19 @@ Colours, status rules and the mark: `design/THEME.md` (open `design/theme.html` 
 2. **Never edit a vendored copy.** To change the look, change the kit (bump its version in both header comments), then copy it again into every app that uses it. `python tools/check_vendored_ui.py` fails when a copy differs.
 3. **Use the existing component for the job:** cards for topics, pills for status (`ok`, `warning`, `critical`, always with words), stat tiles for headline numbers, meters and `AutomatonUI.sparkline` for trends, `a-table` for tables, `a-list` for name and value rows, `a-waiting` for "needs setup or approval" states, `a-empty` when there is nothing yet, `a-form` for inputs. If nothing fits, add a component to the kit first. App-specific CSS goes in the app's own file and may only use the kit's custom properties.
 4. **Colours** come from the tokens; never hard-code a colour in an app. Status uses the kit pills (`a-pill--ok`, `--warning`, `--critical`, `--running`, plain `a-pill` for unknown), which follow "Status colours and history" below.
-5. **Escape** every dynamic value before it goes into `innerHTML` (`AutomatonUI.escapeHtml`).
+5. **Copyable text** (a command, a key) is an `a-copy` box (`AutomatonUI.copyBox(text)`), never a custom copy button or a prompt.
+6. **Escape** every dynamic value before it goes into `innerHTML` (`AutomatonUI.escapeHtml`).
+
+## Page layout (owner, 2026-12-05)
+
+Games and wallpapers are exempt.
+
+- **Tabs.** Split a page into tabs (`a-tabs`, `a-tab`, `a-panel` in the top bar) when it holds different jobs or is much longer than one screen. A simple app stays on one page.
+- **Alignment.** Header content lines up with the page's content column (`a-topbar__inner` and `a-page` share one width).
+- **Headline values** are stat tiles (`a-stats--tiles`), not label and value rows across a wide card.
+- **Actions.** A card's main action sits at the top right of the card head; a Save button sits next to its fields.
+- **Footer.** Every app page ends with `a-foot`: the mark with "Built with Automaton" (https://automaton.monster) and the GitHub icon with "Source on GitHub" linking to the app's own folder; both open in a new tab.
+- **Waiting for data** says what to do ("Press Back up now and send off-site").
 
 ## Status colours and history (owner, 2026-11-21)
 

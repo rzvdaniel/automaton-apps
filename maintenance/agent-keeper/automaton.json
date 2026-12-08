@@ -1,19 +1,22 @@
 {
   "name": "Agent Keeper",
   "summary": "Turns a machine that only has an Automaton Runner into a GitHub Actions agent machine, with no SSH.",
-  "description": "Agent Keeper starts the next agent issue from the board every 10 minutes (the Pick up Action), shows the queue, the machine and its disks, and installs Claude Code, gh, git, Docker and the build tools on a machine, registers it as a self-hosted GitHub Actions runner with the agent label and runs it as a service. Set up can be run again safely and changes nothing that is already done; Remove unregisters the runner and removes the service; Update tools upgrades the tools. The page shows the runner's state, the tool versions, the disk and the last log of each run. It runs its scripts as root on the machine through runner:host-exec, so it works only when a system administrator has turned on host access for the server, owns the app and has approved it for that machine. A runner registration or removal token is typed on the page for each run, goes to the script once and is never saved or logged; the app stores no token. The Pick up Action and the queue read the board with the secret AGENT_GH_TOKEN.",
+  "icon": "icon.svg",
+  "screenshots": [
+    "screenshots/01-overview.jpg"
+  ],
+  "description": "Agent Keeper starts the next agent issue from the board every 10 minutes (the Pick up Action), shows the machine, its disks and the agents, and installs Claude Code, gh, git, Docker and the build tools on a machine, registers it as a self-hosted GitHub Actions runner with the agent label and runs it as a service. Set up can be run again safely and changes nothing that is already done; Remove unregisters the runner and removes the service; Update tools upgrades the tools. The page shows the runner's state, the tool versions, the disk and the last log of each run. It runs its scripts as root on the machine through runner:host-exec, so it works only when a system administrator has turned on host access for the server, owns the app and has approved it for that machine. A runner registration or removal token is typed on the page for each run, goes to the script once and is never saved or logged; the app stores no token. The Pick up Action and the page read the board with the secret AGENT_GH_TOKEN.",
   "application": {
     "kind": "web",
-    "description": "Starts the next agent issue every 10 minutes, shows the queue and turns a Runner machine into a GitHub Actions agent machine from one page.",
+    "description": "Starts the next agent issue every 10 minutes and turns a Runner machine into a GitHub Actions agent machine from one page.",
     "pages": [
       {
         "path": "/",
-        "label": "Agent queue"
+        "label": "Agent machine"
       }
     ],
     "permissions": [
-      "runner:host-exec",
-      "server:read"
+      "runner:host-exec"
     ],
     "build": {
       "image": "python:3.12-slim",
@@ -21,7 +24,7 @@
         "executable": "sh",
         "arguments": [
           "-c",
-          "python -m py_compile main.py keeper.py actions/pick/board.py actions/pick/main.py actions/verify/main.py && mkdir -p dist/ui dist/scripts && cp main.py keeper.py actions/pick/board.py index.html keeper.js keeper.css dist/ && cp scripts/*.sh dist/scripts/ && cp ui/app.css ui/app.js dist/ui/"
+          "python -m py_compile main.py keeper.py actions/pick/board.py actions/pick/nightly.py actions/pick/main.py && mkdir -p dist/ui dist/scripts && cp main.py keeper.py actions/pick/board.py actions/pick/nightly.py index.html keeper.js keeper.css dist/ && cp scripts/*.sh dist/scripts/ && cp ui/app.css ui/app.js dist/ui/"
         ],
         "workingDirectory": "."
       },
@@ -98,33 +101,13 @@
       },
       {
         "name": "AGENT_POOL",
-        "description": "Coding agents in order of preference, each tool:model:strong-model (claude, agy or muse; a Muse model starts with muse-), space separated. One is enough",
-        "default": "claude:sonnet:opus"
-      },
-      {
-        "name": "AGENT_REVIEW_CLI",
-        "description": "Tool for every review and security pass, whatever tool wrote the code: claude, agy or muse. Not claude needs a self-hosted finish runner",
-        "default": "claude"
-      },
-      {
-        "name": "AGENT_REVIEW_MODEL",
-        "description": "Model of the review tool; claude defaults to opus",
-        "default": ""
-      },
-      {
-        "name": "AGENT_FINISH_RUNNER",
-        "description": "Runner label of the finish step; empty or ubuntu-latest means GitHub-hosted, where only claude can review",
-        "default": ""
+        "description": "Agents in order of preference, each tool:model/reviewtool:reviewmodel (implements/reviews), space separated. One is enough",
+        "default": "claude:sonnet/claude:opus"
       },
       {
         "name": "AGENT_PARALLEL",
         "description": "Runs at once: 1 or 2. With 2, Set up registers a second runner service and Pick up starts a second card only in another area",
         "default": "1"
-      },
-      {
-        "name": "VERIFY_ENABLED",
-        "description": "Default on (true). Set to false to stop scheduled release verification and show Verification off in the Queue",
-        "default": "true"
       }
     ],
     "secrets": [
@@ -137,16 +120,16 @@
       {
         "name": "Pick up",
         "action": "pick",
-        "description": "Start the next agent issue and move cards whose run opened a pull request to Verify",
+        "description": "Start the next agent issue from the board",
         "cron": "*/10 * * * *",
         "timeZone": "Etc/UTC",
         "input": {}
       },
       {
-        "name": "Verify",
-        "action": "verify",
-        "description": "Start release verification on the test server when a new version is installed and cards wait in Verify",
-        "cron": "*/10 * * * *",
+        "name": "Nightly check",
+        "action": "nightly",
+        "description": "Start the full release install check for the newest server release",
+        "cron": "0 2 * * *",
         "timeZone": "Etc/UTC",
         "input": {}
       }
