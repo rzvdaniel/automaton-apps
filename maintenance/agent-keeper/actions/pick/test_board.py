@@ -170,6 +170,17 @@ class PickTests(unittest.TestCase):
         self.assertEqual(out["picked"], "")
         self.assertFalse([c for c in gh.calls if "dispatches" in c[1]])
 
+    def test_a_card_in_running_holds_the_slot(self):
+        gh = Fake([card(5, "Running"), card(6)])
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["picked"], "")
+        self.assertIn("automaton#5 is in Running", out["message"])
+        self.assertFalse([c for c in gh.calls if "dispatches" in c[1]])
+
+    def test_empty_running_starts_the_top_ready_card(self):
+        gh = Fake([card(5, "Done"), card(6), card(7)])
+        self.assertEqual(board.pick_up(gh, cfg())["picked"], "rzvdaniel/automaton#6")
+
     def test_ignore_run_keeps_other_runs_busy(self):
         gh = Fake([card(5, "Running", repo="rzvdaniel/automaton-apps"), card(6)], runs=[self.RUN])
         out = board.pick_up(gh, cfg(), ignore_run="78")
