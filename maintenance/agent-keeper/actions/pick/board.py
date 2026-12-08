@@ -599,7 +599,6 @@ def active_workflow_runs(gh: GitHub, config: Config, ignore_run: str = "") -> li
 
 
 def running_cards(board: dict, config) -> list:
-    """Open cards in Running (#2045): the board is the lock. A card starts only while fewer than parallel are there."""
     return [c for c in board["cards"] if c["status"] == RUNNING and c["short"] in config.repos and c["open"]]
 
 
