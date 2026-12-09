@@ -206,6 +206,20 @@
       "publisher": {
         "name": "Automaton"
       }
+    },
+    {
+      "id": "vaultwarden",
+      "name": "Vaultwarden",
+      "summary": "Self-hosted Bitwarden-compatible password manager for individuals and small teams.",
+      "category": "Maintenance",
+      "folder": "maintenance/vaultwarden",
+      "commit": "2c079780083d50b9670f2db590d733861927b6c4",
+      "minServerVersion": "0.2.168",
+      "permissions": [],
+      "icon": "icon.svg",
+      "publisher": {
+        "name": "Automaton"
+      }
     }
   ]
 }
