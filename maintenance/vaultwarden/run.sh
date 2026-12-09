@@ -9,7 +9,11 @@ export ROCKET_PORT="${AUTOMATON_PORT:-8080}"
 export WEB_VAULT_FOLDER=/web-vault
 export SIGNUPS_ALLOWED="${SIGNUPS_ALLOWED:-false}"
 
-if [ -n "${DOMAIN:-}" ]; then export DOMAIN="$DOMAIN"; fi
+case "${DOMAIN:-}" in
+  ""|*"{{"*) unset DOMAIN ;;
+  http://*|https://*) export DOMAIN ;;
+  *) export DOMAIN="https://$DOMAIN" ;;
+esac
 if [ -n "${ADMIN_TOKEN:-}" ]; then export ADMIN_TOKEN="$ADMIN_TOKEN"; fi
 
 exec /vaultwarden
