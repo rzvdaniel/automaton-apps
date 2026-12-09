@@ -1,6 +1,6 @@
 # Vaultwarden
 
-Self-hosted Bitwarden-compatible password manager packaged from the upstream `vaultwarden/server` container image (GPL-3.0).
+Self-hosted Bitwarden-compatible password manager packaged from the upstream `vaultwarden/server` container image (`1.33.2`, AGPL-3.0). Uses the upstream image (Strategy A) because compiling the Rust server and Angular web vault exceeds a small Runner's memory and build timeout.
 
 ## Inside Automaton
 
