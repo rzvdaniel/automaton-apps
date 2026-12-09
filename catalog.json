@@ -213,7 +213,7 @@
       "summary": "Self-hosted Bitwarden-compatible password manager for individuals and small teams.",
       "category": "Maintenance",
       "folder": "maintenance/vaultwarden",
-      "commit": "de3c10a15102671ac045b76d02a56a3f531d8650",
+      "commit": "96976a25949ec16ad91a39233599904519be74c6",
       "minServerVersion": "0.2.168",
       "permissions": [],
       "icon": "icon.svg",
