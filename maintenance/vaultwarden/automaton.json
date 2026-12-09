@@ -2,6 +2,7 @@
   "name": "Vaultwarden",
   "summary": "Self-hosted Bitwarden-compatible password manager for individuals and small teams.",
   "icon": "icon.svg",
+  "screenshots": ["screenshots/01-vault.png"],
   "description": "The AGPL-3.0 Vaultwarden server, packaged from its upstream container image. The SQLite vault database, keys and attachments live in Automaton's durable app directory. Public sign-ups are disabled by default.",
   "category": "Maintenance",
   "application": {
