@@ -33,7 +33,6 @@ services:
 | --- | --- |
 | `DOMAIN` | Full public HTTPS URL of the vault (no trailing slash). |
 | `SIGNUPS_ALLOWED` | Whether open registration is enabled (`false` by default). |
-| `ADMIN_TOKEN` | Optional secret enabling the `/admin` panel. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USERNAME`, `SMTP_PASSWORD` | Optional SMTP settings for invitations and notifications. |
+| `ADMIN_TOKEN` | Optional secret enabling the `/admin` panel (for inviting users and configuring SMTP). |
 
 Data volume: `/data` (when run directly) or `$AUTOMATON_APP_DATA_DIR/vaultwarden` (via `run.sh`).

@@ -32,16 +32,11 @@
       "reason": "Bitwarden browser extensions and mobile apps connect directly to the vault URL. Vaultwarden protects every vault with its own end-to-end encryption and sign-in."
     },
     "secrets": [
-      { "name": "ADMIN_TOKEN", "optional": true, "description": "Optional. Admin panel token (Argon2 PHC string or high-entropy secret) to enable /admin for inviting users" },
-      { "name": "SMTP_PASSWORD", "optional": true, "description": "Optional. Password for the SMTP server used for invitations and notifications" }
+      { "name": "ADMIN_TOKEN", "optional": true, "description": "Optional. Admin panel token (Argon2 PHC string or high-entropy secret) to enable /admin for inviting users and configuring SMTP" }
     ],
     "settings": [
       { "name": "DOMAIN", "description": "This app's full HTTPS address (no trailing slash). Filled in for you; Vaultwarden uses it for links and WebAuthn.", "default": "{{app.address}}", "required": true },
-      { "name": "SIGNUPS_ALLOWED", "description": "Allow anyone with the URL to create an account (true or false). Keep false and invite users from /admin.", "default": "false" },
-      { "name": "SMTP_HOST", "description": "Optional. SMTP server host for invitations and notifications", "default": "" },
-      { "name": "SMTP_FROM", "description": "Optional. Sender email address for Vaultwarden notifications", "default": "" },
-      { "name": "SMTP_PORT", "description": "Optional. SMTP port", "default": "587" },
-      { "name": "SMTP_USERNAME", "description": "Optional. SMTP user name", "default": "" }
+      { "name": "SIGNUPS_ALLOWED", "description": "Allow anyone with the URL to create an account (true or false). Keep false and invite users from /admin.", "default": "false" }
     ]
   }
 }
