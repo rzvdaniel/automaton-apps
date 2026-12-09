@@ -1,0 +1,47 @@
+{
+  "name": "Vaultwarden",
+  "summary": "Self-hosted Bitwarden-compatible password manager for individuals and small teams.",
+  "icon": "icon.svg",
+  "description": "The GPL-3.0 Vaultwarden server, packaged from its upstream container image. The SQLite vault database, keys and attachments live in Automaton's durable app directory. Public sign-ups are disabled by default.",
+  "category": "Maintenance",
+  "application": {
+    "kind": "web",
+    "permissions": [],
+    "description": "Self-hosted Bitwarden-compatible password manager for individuals and small teams.",
+    "pages": [
+      { "path": "/", "label": "Vault" },
+      { "path": "/admin", "label": "Admin" }
+    ],
+    "build": {
+      "command": {
+        "executable": "sh",
+        "arguments": ["-ec", "test -f automaton.json && test -f LICENSE.upstream.txt && test -f run.sh"],
+        "workingDirectory": "."
+      }
+    },
+    "runtime": {
+      "image": "vaultwarden/server@sha256:87edb99945da91bd7504ac1435495595af2e89ad2c7adc151ae5bf091ec8baf2",
+      "user": "1000:1000",
+      "command": { "executable": "sh", "arguments": ["run.sh"], "workingDirectory": "." },
+      "port": 8080
+    },
+    "health": { "path": "/alive", "startupTimeoutSeconds": 120 },
+    "storage": { "dataDirectory": "data", "mounts": [] },
+    "publicAccess": {
+      "level": "recommended",
+      "reason": "Bitwarden browser extensions and mobile apps connect directly to the vault URL. Vaultwarden protects every vault with its own end-to-end encryption and sign-in."
+    },
+    "secrets": [
+      { "name": "ADMIN_TOKEN", "optional": true, "description": "Optional. Admin panel token (Argon2 PHC string or high-entropy secret) to enable /admin for inviting users" },
+      { "name": "SMTP_PASSWORD", "optional": true, "description": "Optional. Password for the SMTP server used for invitations and notifications" }
+    ],
+    "settings": [
+      { "name": "DOMAIN", "description": "This app's full HTTPS address (no trailing slash). Filled in for you; Vaultwarden uses it for links and WebAuthn.", "default": "{{app.address}}", "required": true },
+      { "name": "SIGNUPS_ALLOWED", "description": "Allow anyone with the URL to create an account (true or false). Keep false and invite users from /admin.", "default": "false" },
+      { "name": "SMTP_HOST", "description": "Optional. SMTP server host for invitations and notifications", "default": "" },
+      { "name": "SMTP_FROM", "description": "Optional. Sender email address for Vaultwarden notifications", "default": "" },
+      { "name": "SMTP_PORT", "description": "Optional. SMTP port", "default": "587" },
+      { "name": "SMTP_USERNAME", "description": "Optional. SMTP user name", "default": "" }
+    ]
+  }
+}

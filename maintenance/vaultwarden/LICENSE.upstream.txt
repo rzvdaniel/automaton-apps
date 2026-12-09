@@ -1,0 +1,4 @@
+Vaultwarden is licensed under the GNU General Public License v3.0 (GPL-3.0).
+Upstream project: https://github.com/dani-garcia/vaultwarden
+Upstream container image: https://hub.docker.com/r/vaultwarden/server
+Full license text: https://github.com/dani-garcia/vaultwarden/blob/main/LICENSE.txt

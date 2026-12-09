@@ -19,6 +19,7 @@ The official app catalog for [Automaton](https://automaton.monster), a platform 
 | Shelf Keeper — an optional page of the apps people can install from the catalogs you choose, public or sign-in only | [maintenance/shelf-keeper](maintenance/shelf-keeper/) |
 | Ghost — a blog with newsletters, packaged from the upstream image (MIT) | [publishing/ghost](publishing/ghost/) |
 | VictoriaLogs — search server and app logs in the browser, packaged from the upstream image (Apache-2.0) | [maintenance/victorialogs](maintenance/victorialogs/) |
+| Vaultwarden — self-hosted Bitwarden-compatible password manager, packaged from the upstream image (GPL-3.0) | [maintenance/vaultwarden](maintenance/vaultwarden/) |
 
 Each app has its own source, dependencies, and `automaton.json`. Some apps use older deployment contracts; check the current [app documentation](https://automaton.monster/docs/) before deploying them. Inclusion here does not mean an app is currently published or running.
 
