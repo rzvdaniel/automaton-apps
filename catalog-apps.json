@@ -10,6 +10,7 @@
     { "folder": "maintenance/agent-keeper", "category": "Maintenance", "minServerVersion": "0.2.180" },
     { "folder": "maintenance/release-keeper", "category": "Maintenance", "minServerVersion": "0.2.180" },
     { "folder": "publishing/ghost", "category": "Publishing", "minServerVersion": "0.2.149" },
-    { "folder": "publishing/quick-poll", "category": "Publishing", "minServerVersion": "0.2.31" }
+    { "folder": "publishing/quick-poll", "category": "Publishing", "minServerVersion": "0.2.31" },
+    { "folder": "maintenance/vaultwarden", "category": "Maintenance", "minServerVersion": "0.2.168" }
   ]
 }
