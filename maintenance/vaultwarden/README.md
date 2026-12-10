@@ -1,6 +1,6 @@
 # Vaultwarden
 
-Self-hosted Bitwarden-compatible password manager packaged from the upstream `vaultwarden/server` container image (`1.33.2`, AGPL-3.0). Uses the upstream image (Strategy A) because compiling the Rust server and Angular web vault exceeds a small Runner's memory and build timeout.
+Self-hosted Bitwarden-compatible password manager packaged from the upstream `vaultwarden/server` container image (`1.37.5`, AGPL-3.0). Uses the upstream image (Strategy A) because compiling the Rust server and Angular web vault exceeds a small Runner's memory and build timeout.
 
 ## Inside Automaton
 
@@ -16,7 +16,7 @@ All vault data (SQLite database, RSA keys, attachments) is stored in Automaton's
 ```yaml
 services:
   vaultwarden:
-    image: vaultwarden/server@sha256:87edb99945da91bd7504ac1435495595af2e89ad2c7adc151ae5bf091ec8baf2
+    image: vaultwarden/server@sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f
     user: "1000:1000"
     ports:
       - "8080:8080"
