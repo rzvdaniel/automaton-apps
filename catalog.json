@@ -155,25 +155,6 @@
       }
     },
     {
-      "id": "release-keeper",
-      "name": "Release Keeper",
-      "summary": "Shows the current release, past releases with notes and verification, daily reports and lessons, and emails the daily report.",
-      "category": "Maintenance",
-      "folder": "maintenance/release-keeper",
-      "commit": "1feae65e8f979724565be76056c866c2e8fb8e1c",
-      "minServerVersion": "0.2.180",
-      "permissions": [
-        "notify:email"
-      ],
-      "icon": "icon.svg",
-      "screenshots": [
-        "screenshots/01-overview.jpg"
-      ],
-      "publisher": {
-        "name": "Automaton"
-      }
-    },
-    {
       "id": "ghost",
       "name": "Ghost",
       "summary": "Publish a blog and send a newsletter from your own server.",
