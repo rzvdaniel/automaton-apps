@@ -6,7 +6,6 @@
   "Gate Keeper": "Monitoring",
   "Heartbeat": "Monitoring",
   "Agent Keeper": "Maintenance",
-  "Release Keeper": "Maintenance",
   "Quick Poll": "Publishing",
   "Ghost": "Publishing"
 }
