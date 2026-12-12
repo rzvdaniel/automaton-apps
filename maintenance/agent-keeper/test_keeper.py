@@ -407,12 +407,31 @@ class ReadOnlyTests(ServerTests):
         with urlopen(self.url + "/api/picker") as r:
             body = json.loads(r.read())
         self.assertEqual((body["token"], body["lastPass"]), ("ok", main.board._ts("2026-12-01T21:10:00Z")))
-        self.assertLessEqual(len(self.app.api.calls), 3)
+        self.assertLessEqual(len(self.app.api.calls), 4)
         self.app.cache.clear()
         self.app.api = self.Gh(reject=True)
         with urlopen(self.url + "/api/picker") as r:
             body = json.loads(r.read())
         self.assertEqual((body["token"], body["lastPass"]), ("rejected", None))
+
+    def test_picker_keeps_the_last_waiting_reason_with_its_time(self):
+        self.app.settings.gh_token = "x" * 20
+        self.app.api = self.Gh()
+        self.app.record_wait({"waiting": "limit", "message": "Claude Code is at its usage limit.", "picked": ""})
+        with urlopen(self.url + "/api/picker") as r:
+            body = json.loads(r.read())
+        self.assertEqual((body["lastWait"]["reason"], body["lastWait"]["message"]), ("limit", "Claude Code is at its usage limit."))
+        self.assertGreater(body["lastWait"]["at"], 0)
+        self.app.record_wait({"picked": "automaton#1", "waiting": None})
+        self.app.cache.clear()
+        with urlopen(self.url + "/api/picker") as r:
+            self.assertIsNone(json.loads(r.read())["lastWait"])
+
+    def test_page_shows_the_waiting_reason_and_the_release_check(self):
+        with open(os.path.join(os.path.dirname(__file__), "keeper.js"), encoding="utf-8") as handle:
+            script = handle.read()
+        for needle in ("Waiting for the release check of", "Not picking up (", "Release checks took"):
+            self.assertIn(needle, script)
 
     def test_picker_line_says_when_the_board_is_larger_than_what_is_read(self):
         self.assertEqual(main.board.unread_note(5000, 3000), "board has 5000 cards, only 3000 are read")

@@ -684,11 +684,10 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
     active_home_ids = {c["item"] for c in active_home}
     result["moved"] += queue_unblocked(gh, board, config)
     if not runner_ok(gh, config):
-        result["message"] = "The runner is not set up yet; nothing picked."
-        return result
-    if verify_running(verify_runs(gh, config)):
-        result["message"] = "Release verification is running; Pick up is waiting."
-        return result
+        return waiting(result, "runner", "The runner is not set up yet; nothing picked.")
+    checking = verify_running(verify_runs(gh, config))
+    if checking:
+        return waiting(result, "release", "Release verification is running; Pick up is waiting." + verify_detail(checking))
     if taken is None:
         taken = running_issues(gh, config)
     for card in active_home:
@@ -696,20 +695,17 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
         if key not in taken:
             taken.append(key)
     if len(taken) >= config.parallel:
-        result["message"] = "An agent:go issue is open; nothing to pick."
-        return result
+        return waiting(result, "agent_go", "An agent:go issue is open; nothing to pick.")
     import time
     now = time.time()
     limits = learn_limits(gh, config, board, now)
     holders = running_cards(board, config)
     if len(holders) >= config.parallel:
-        result["message"] = ", ".join(f"{c['short']}#{c['number']}" for c in holders) + " is in Running; nothing to pick until it leaves."
-        return result
+        return waiting(result, "running", ", ".join(f"{c['short']}#{c['number']}" for c in holders) + " is in Running; nothing to pick until it leaves.")
     busy = busy_tools(config, board, taken)
     agent, until = choose_agent(config, limits, now, busy)
     if not agent:
-        result["message"] = no_agent_message(config, until, busy)
-        return result
+        return waiting(result, "limit" if until else "busy", no_agent_message(config, until, busy))
     running_areas = {a for a in (area(c) for c in board["cards"] if (c["repo"], c["number"]) in taken) if a}
     for card in board["cards"]:
         if card["status"] not in (REVIEW, READY) or card["short"] not in config.repos or not card["open"]:
@@ -766,6 +762,38 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
         return result
     result["message"] = result["message"] or "No Ready card."
     return result
+
+
+def waiting(result: dict, reason: str, message: str) -> dict:
+    result["message"] = message
+    result["waiting"] = reason
+    return result
+
+
+def verify_detail(run: dict) -> str:
+    version = (run.get("display_title") or "").strip()
+    started = _ts(run.get("run_started_at") or run.get("created_at"))
+    text = " (" + version + ")" if version else ""
+    return text + (f" since {_clock(started)} UTC" if started else "")
+
+
+def _clock(epoch: float) -> str:
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(epoch, timezone.utc).strftime("%H:%M")
+
+
+def verify_report(runs: list) -> dict:
+    """The release check holding the queue now (title, start) and how long the finished ones took, newest first."""
+    active = verify_running(runs)
+    done = []
+    for run in runs:
+        if run.get("status") != "completed":
+            continue
+        start, end = _ts(run.get("run_started_at") or run.get("created_at")), _ts(run.get("updated_at"))
+        if start and end and end >= start:
+            done.append({"title": run.get("display_title") or "", "minutes": round((end - start) / 60), "ended": end})
+    return {"active": {"title": active.get("display_title") or "", "started": _ts(active.get("run_started_at") or active.get("created_at"))} if active else None,
+            "finished": done[:5]}
 
 
 def verify_runs(gh: GitHub, config: Config) -> list:

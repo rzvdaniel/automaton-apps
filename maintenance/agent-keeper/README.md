@@ -4,7 +4,7 @@ Set it up once and it picks cards from the board by itself; the board is the one
 
 The page has two tabs:
 
-- **Machine** (default, read-only; an old `#queue` address opens it): the runner, the disks and the tool versions, one card per agent of the pool (available, limited until a time, or working, with its role), and one picker line: "Pick up: last pass 21:10, token ok" or "Pick up: GitHub token rejected". Refreshed every 5 minutes while an administrator has the page open.
+- **Machine** (default, read-only; an old `#queue` address opens it): the runner, the disks and the tool versions, one card per agent of the pool (available, limited until a time, or working, with its role), and one picker line: "Pick up: last pass 21:10, token ok" or "Pick up: GitHub token rejected". Below it the page says why nothing is picked: "Waiting for the release check of 0.2.234, started 18:10" while a release check runs, otherwise the last reason a pick-now pass kept (usage limit, a card in Running, runner not set up) with its time, and how long the last release checks took. Refreshed every 5 minutes while an administrator has the page open.
 - **Setup**: Set up, Remove, Update tools, the pick-now token, and the pool and board settings (read from the settings).
 
 The page reads `/api/agents` (the pool with `limitedUntil`, one GitHub request) and `/api/picker` (the last `agent-issue.yml` run start and whether GitHub accepts the token for the board, at most two requests), each kept for 30 seconds.

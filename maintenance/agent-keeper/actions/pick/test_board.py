@@ -658,6 +658,28 @@ class VerifyWaitTests(unittest.TestCase):
         self.assertEqual(calls, [])
 
 
+class WaitingReasonTests(unittest.TestCase):
+    def test_release_check_is_named_with_its_start(self):
+        gh, _ = VerifyWaitTests._gh(self, v_runs=[{"status": "in_progress", "display_title": "0.2.234", "run_started_at": "2026-12-11T18:10:00Z"}])
+        res = board.pick_up(gh, cfg(), runner_ok=lambda g, c: True)
+        self.assertEqual(res["waiting"], "release")
+        self.assertIn("0.2.234", res["message"])
+        self.assertIn("18:10", res["message"])
+
+    def test_runner_not_set_up_is_a_waiting_reason(self):
+        gh, _ = VerifyWaitTests._gh(self)
+        res = board.pick_up(gh, cfg(), runner_ok=lambda g, c: False)
+        self.assertEqual(res["waiting"], "runner")
+
+    def test_report_gives_the_active_check_and_how_long_finished_ones_took(self):
+        runs = [{"status": "in_progress", "display_title": "0.2.235", "run_started_at": "2026-12-12T09:00:00Z"},
+                {"status": "completed", "display_title": "0.2.234", "run_started_at": "2026-12-11T18:10:00Z", "updated_at": "2026-12-11T19:30:00Z"}]
+        report = board.verify_report(runs)
+        self.assertEqual(report["active"]["title"], "0.2.235")
+        self.assertEqual(report["finished"][0]["minutes"], 80)
+        self.assertIsNone(board.verify_report([])["active"])
+
+
 class ParallelAgentTests(unittest.TestCase):
     POOL = "claude:sonnet:opus muse:muse-spark-1.3/claude:opus"
 

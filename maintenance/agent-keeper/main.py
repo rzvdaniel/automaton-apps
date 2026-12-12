@@ -113,7 +113,9 @@ class Keeper:
                 total = board.board_total(gh, config) if accepted else 0
                 return {"ok": True, "lastPass": board.last_agent_run(gh, config) if accepted else None,
                         "token": "ok" if accepted else "rejected", "message": "" if accepted else "GitHub token rejected",
-                        "unread": board.unread_note(total, board.MAX_CARDS)}
+                        "unread": board.unread_note(total, board.MAX_CARDS),
+                        "release": board.verify_report(board.verify_runs(gh, config)) if accepted else None,
+                        "lastWait": self.state.get("lastWait")}
             except board.BoardError as error:
                 return {"ok": False, "lastPass": None, "token": "unknown", "message": str(error)}
         return self.cached("picker", 30, make)
@@ -165,6 +167,15 @@ class Keeper:
         log("pick-now token created")
         return token
 
+    def record_wait(self, result: dict) -> None:
+        """Keeps the last reason a pass picked nothing, with its time, until a pass picks a card."""
+        with self.lock:
+            if result.get("waiting"):
+                self.state["lastWait"] = {"reason": result["waiting"], "message": result.get("message", ""), "at": time.time()}
+            elif result.get("picked"):
+                self.state.pop("lastWait", None)
+        self.save()
+
     def pick_now(self, header: str | None) -> tuple[int, dict]:
         """The same pass as the Pick up Action, for a caller holding the pick-now token (the end of an agent run)."""
         with self.lock:
@@ -185,6 +196,7 @@ class Keeper:
             return 502, {"status": "error", "message": str(error)}
         finally:
             self.pick_lock.release()
+        self.record_wait(result)
         with self.lock:
             self.cache.pop("agents", None)
             self.cache.pop("picker", None)
