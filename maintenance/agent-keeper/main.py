@@ -120,6 +120,18 @@ class Keeper:
                 return {"ok": False, "lastPass": None, "token": "unknown", "message": str(error)}
         return self.cached("picker", 30, make)
 
+    def waiting(self) -> dict:
+        """The cards waiting for the owner, each with what it waits for and what restarts it, kept for 30 seconds."""
+        def make():
+            if not self.settings.gh_token:
+                return {"ok": True, "cards": []}
+            try:
+                config = self.config()
+                return {"ok": True, "cards": board.waiting_cards(board.load_board(self.api or board.GitHub(config.token), config), config)}
+            except board.BoardError as error:
+                return {"ok": False, "message": str(error), "cards": []}
+        return self.cached("waiting", 30, make)
+
     def nightly(self) -> dict:
         """The last nightly full check (release, passed, failed or running, run link), kept for 30 seconds."""
         def make():
@@ -311,6 +323,8 @@ def make_handler(app: Keeper):
                 return self.json(200, app.agents())
             if path == "/api/picker":
                 return self.json(200, app.picker())
+            if path == "/api/waiting":
+                return self.json(200, app.waiting())
             if path == "/api/nightly":
                 return self.json(200, app.nightly())
             if path == "/api/token":

@@ -433,6 +433,21 @@ class ReadOnlyTests(ServerTests):
         for needle in ("Waiting for the release check of", "Not picking up (", "Release checks took"):
             self.assertIn(needle, script)
 
+    def test_waiting_endpoint_lists_cards_with_both_lines(self):
+        self.app.settings.gh_token = "x" * 20
+        cards = [{"short": "automaton", "repo": "rzvdaniel/automaton", "number": 5, "title": "T", "url": "u", "status": "Inbox", "open": True,
+                  "comments": [{"author": {"login": "rzvdaniel-bot"}, "body": "Waiting for: a\nTo continue: b", "createdAt": "2026-12-01T10:00:00Z"}]}]
+        original = main.board.load_board
+        main.board.load_board = lambda gh, config: {"cards": cards}
+        try:
+            self.app.api = self.Gh()
+            with urlopen(self.url + "/api/waiting") as r:
+                body = json.loads(r.read())
+        finally:
+            main.board.load_board = original
+        self.assertEqual((body["cards"][0]["waitingFor"], body["cards"][0]["toContinue"]), ("a", "b"))
+        self.assertIn("Waiting for you", open(os.path.join(os.path.dirname(__file__), "keeper.js"), encoding="utf-8").read())
+
     def test_picker_line_says_when_the_board_is_larger_than_what_is_read(self):
         self.assertEqual(main.board.unread_note(5000, 3000), "board has 5000 cards, only 3000 are read")
         self.assertEqual(main.board.unread_note(250, 3000), "")
