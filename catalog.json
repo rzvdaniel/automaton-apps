@@ -1,0 +1,209 @@
+{
+  "schemaVersion": 1,
+  "repo": "rzvdaniel/automaton-apps",
+  "apps": [
+    {
+      "id": "offsite-backup",
+      "name": "Backup Warden",
+      "summary": "Copies your server's backups to another place, every night.",
+      "category": "Maintenance",
+      "folder": "maintenance/offsite-backup",
+      "commit": "3db0861b011de2295ce7e84c4beb679409b12c66",
+      "minServerVersion": "0.2.220",
+      "permissions": [
+        "backups:read",
+        "backups:run",
+        "backups:restore",
+        "apps:read-status",
+        "notify:email"
+      ],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
+      ],
+      "publisher": {
+        "name": "Automaton"
+      }
+    },
+    {
+      "id": "website-monitor",
+      "name": "Website Monitor",
+      "summary": "Checks your websites on a schedule and alerts you by email or webhook when one is down or its certificate is about to expire.",
+      "category": "Monitoring",
+      "folder": "maintenance/website-monitor",
+      "commit": "1feae65e8f979724565be76056c866c2e8fb8e1c",
+      "minServerVersion": "0.2.31",
+      "permissions": [
+        "notify:email"
+      ],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
+      ],
+      "publisher": {
+        "name": "Automaton"
+      }
+    },
+    {
+      "id": "server-console",
+      "name": "Server Keeper",
+      "summary": "Live stats, alerts and one-click maintenance for this server.",
+      "category": "Monitoring",
+      "folder": "maintenance/server-console",
+      "commit": "f9f74e7b44963edf1c5af84ce8f50354a0778ee7",
+      "minServerVersion": "0.2.173",
+      "permissions": [
+        "server:read",
+        "notify:email",
+        "backups:read",
+        "apps:read-status",
+        "server:cleanup",
+        "runner:maintain",
+        "backups:run",
+        "server:update-os",
+        "server:restart",
+        "security:read"
+      ],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
+      ],
+      "publisher": {
+        "name": "Automaton"
+      },
+      "recommended": true,
+      "recommendedOrder": 1
+    },
+    {
+      "id": "victorialogs",
+      "name": "VictoriaLogs",
+      "summary": "Search your server's and apps' logs in the browser, with live tail, history and a cap on disk use.",
+      "category": "Monitoring",
+      "folder": "maintenance/victorialogs",
+      "commit": "639cb35c3eb768769ad75d37f862b9637fdadbea",
+      "minServerVersion": "0.2.168",
+      "permissions": [
+        "logs:receive"
+      ],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
+      ],
+      "publisher": {
+        "name": "Automaton"
+      },
+      "recommended": true,
+      "recommendedOrder": 2
+    },
+    {
+      "id": "gate-keeper",
+      "name": "Gate Keeper",
+      "summary": "Shows who fail2ban has banned on this server, and why, on its own page and a Home card.",
+      "category": "Monitoring",
+      "folder": "maintenance/gate-keeper",
+      "commit": "10009573c5332d2ab84f4de0c3e4de5d02b0348a",
+      "minServerVersion": "0.2.167",
+      "permissions": [
+        "security:read"
+      ],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
+      ],
+      "publisher": {
+        "name": "Automaton"
+      },
+      "recommended": true,
+      "recommendedOrder": 3
+    },
+    {
+      "id": "heartbeat",
+      "name": "Heartbeat",
+      "summary": "Gives each of your jobs a check-in URL and alerts you by email or webhook when a check-in is missed.",
+      "category": "Monitoring",
+      "folder": "maintenance/heartbeat",
+      "commit": "1feae65e8f979724565be76056c866c2e8fb8e1c",
+      "minServerVersion": "0.2.31",
+      "permissions": [
+        "notify:email"
+      ],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
+      ],
+      "publisher": {
+        "name": "Automaton"
+      }
+    },
+    {
+      "id": "agent-keeper",
+      "name": "Agent Keeper",
+      "summary": "Turns a machine that only has an Automaton Runner into a GitHub Actions agent machine, with no SSH.",
+      "category": "Maintenance",
+      "folder": "maintenance/agent-keeper",
+      "commit": "871266f722230651dfca64075bd73ba3cdf91a8a",
+      "minServerVersion": "0.2.180",
+      "permissions": [
+        "runner:host-exec"
+      ],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
+      ],
+      "publisher": {
+        "name": "Automaton"
+      }
+    },
+    {
+      "id": "ghost",
+      "name": "Ghost",
+      "summary": "Publish a blog and send a newsletter from your own server.",
+      "category": "Publishing",
+      "folder": "publishing/ghost",
+      "commit": "6d33f9f7bf2dee77f1baf323848fd8d8eea6cd22",
+      "minServerVersion": "0.2.149",
+      "permissions": [],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-blog.png"
+      ],
+      "publisher": {
+        "name": "Automaton"
+      }
+    },
+    {
+      "id": "quick-poll",
+      "name": "Quick Poll",
+      "summary": "Create a one-question poll, share a link, and watch live results with no sign-in required.",
+      "category": "Publishing",
+      "folder": "publishing/quick-poll",
+      "commit": "fd1009c0aa9761ab018bd9ad9a769777d8c93b41",
+      "minServerVersion": "0.2.31",
+      "permissions": [],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-overview.jpg"
+      ],
+      "publisher": {
+        "name": "Automaton"
+      }
+    },
+    {
+      "id": "vaultwarden",
+      "name": "Vaultwarden",
+      "summary": "Self-hosted Bitwarden-compatible password manager for individuals and small teams.",
+      "category": "Maintenance",
+      "folder": "maintenance/vaultwarden",
+      "commit": "fa392ee03d90f9b73233f9818d15f0e8f36c68d4",
+      "minServerVersion": "0.2.168",
+      "permissions": [],
+      "icon": "icon.svg",
+      "screenshots": [
+        "screenshots/01-vault.png"
+      ],
+      "publisher": {
+        "name": "Automaton"
+      }
+    }
+  ]
+}
