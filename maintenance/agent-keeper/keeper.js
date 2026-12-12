@@ -139,7 +139,16 @@
     if (!picker) text = "checking";
     else if (picker.token === "ok") text = "last pass " + (picker.lastPass ? when(picker.lastPass) : "none yet") + ", token ok" + (picker.unread ? ", " + picker.unread : "");
     else { text = picker.message || "GitHub token rejected"; bad = true; }
-    return '<div class="hrow picker"><span class="dot' + (bad ? " dot--warn" : "") + '"></span>Pick up: ' + esc(text) + "</div>";
+    return '<div class="hrow picker"><span class="dot' + (bad ? " dot--warn" : "") + '"></span>Pick up: ' + esc(text) + "</div>" + waitingLine();
+  }
+
+  function waitingLine() {
+    if (!picker || picker.token !== "ok") return "";
+    var rel = picker.release, w = picker.lastWait, html = "";
+    if (rel && rel.active) html += '<div class="hrow picker"><span class="dot dot--warn"></span>Waiting for the release check of ' + esc(rel.active.title || "a release") + (rel.active.started ? ", started " + esc(when(rel.active.started)) : "") + "</div>";
+    else if (w) html += '<div class="hrow picker"><span class="dot dot--warn"></span>Not picking up (' + esc(when(w.at)) + "): " + esc(w.message) + "</div>";
+    if (rel && rel.finished && rel.finished.length) html += '<div class="hrow picker"><span class="dot"></span>Release checks took ' + rel.finished.map(function (f) { return esc((f.title ? f.title + " " : "") + f.minutes + " min"); }).join(", ") + "</div>";
+    return html;
   }
 
   function agentCards(p) {
