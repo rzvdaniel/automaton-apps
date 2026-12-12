@@ -21,7 +21,14 @@ HOME_REPO = "automaton"  # agent-issue.yml and the runner live here; every repos
 DONE_WHEN = re.compile(r"(^|\n)\W*Done when", re.I)
 OWNER_NAME = re.compile(r"^[A-Za-z0-9_.\-]+$")
 BOARD = re.compile(r"^([A-Za-z0-9_.\-]+)/([0-9]{1,6})$")
-NOT_SHAPED_COMMENT = "Moved back to Inbox: the issue has the needs-shape label or no Done when section. Add a Done when, then move the card to Ready for agents."
+
+
+def pause_comment(waiting_for: str, to_continue: str) -> str:
+    return f"Waiting for: {waiting_for}\nTo continue: {to_continue}"
+
+
+NOT_SHAPED_COMMENT = pause_comment("the issue has the needs-shape label or no Done when section (the card went back to Inbox).",
+                                   "fix the issue, then move the card to Ready for agents.")
 
 QUEUE_LABEL = "queue-when-unblocked"
 MAX_CARDS = 3000
@@ -555,7 +562,7 @@ def queue_unblocked(gh: GitHub, board: dict, config: Config) -> list:
             if any(v is None for v in merged.values()):
                 continue
         if dropped:
-            text = f"Not queued: {refs(dropped)} was closed as not planned. Remove the blocker or move the card yourself."
+            text = pause_comment(f"{refs(dropped)} was closed as not planned, so the card is not queued.", "remove the blocker or move the card to Ready for agents yourself.")
             if not any((c.get("body") or "") == text for c in card["comments"][-1:]):
                 try:
                     gh.request("POST", base + "/comments", {"body": text})
@@ -656,15 +663,15 @@ def merged_pr_blocking(card: dict) -> dict | None:
     pr = max(merged, key=lambda p: _ts(p.get("mergedAt")) or 0)
     merged_at = _ts(pr.get("mergedAt")) or 0
     for c in card["comments"]:
-        if (c.get("author") or {}).get("login") in TRUSTED_LOGINS and NEXT_ROUND.search(c.get("body") or "") \
+        if (c.get("author") or {}).get("login") in TRUSTED_LOGINS and not (c.get("body") or "").startswith("Waiting for: ") and NEXT_ROUND.search(c.get("body") or "") \
                 and (_ts(c.get("createdAt")) or 0) > merged_at:
             return None
     return pr
 
 
 def merged_skip_comment(pr: dict) -> str:
-    return (f"Agent Keeper skips this Ready card: PR #{pr['number']} already merged and closes it. "
-            "Close the issue if the work is done; otherwise change the PR to \"Part of\" or file a new issue.")
+    return pause_comment(f"PR #{pr['number']} already merged and closes this Ready card, so it is skipped.",
+                         "close the issue if the work is done, or comment \"next round\" to continue it.")
 
 
 def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") -> dict:
@@ -723,7 +730,8 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
                 continue
             gh.request("POST", f"/repos/{card['repo']}/issues/{card['number']}/labels", {"labels": ["agent:human-review"]})
             gh.request("POST", f"/repos/{card['repo']}/issues/{card['number']}/comments",
-                       {"body": f"Moved to Inbox: PR #{pr['number']} still needs changes after 2 fix rounds."})
+                       {"body": pause_comment(f"PR #{pr['number']} still needs changes after 2 fix rounds (the card went back to Inbox).",
+                                              "say what to change in a comment and move the card to Ready for agents, or close the pull request.")})
             result["moved"].append(f"{card['repo']}#{card['number']} to {INBOX}")
             continue
         if taken and (not area(card) or area(card) in running_areas):
@@ -762,6 +770,27 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
         return result
     result["message"] = result["message"] or "No Ready card."
     return result
+
+
+def waiting_cards(board: dict, config: Config) -> list:
+    """Open cards in Inbox or Ready whose last pause comment ("Waiting for:" and "To continue:") has no later comment from the owner or the bot, oldest first."""
+    found = []
+    for card in board["cards"]:
+        if card["status"] not in (INBOX, READY) or card["short"] not in config.repos or not card["open"]:
+            continue
+        comments = card["comments"]
+        for index in range(len(comments) - 1, -1, -1):
+            lines = (comments[index].get("body") or "").split("\n")
+            if lines[0].startswith("Waiting for: ") and len(lines) > 1 and lines[1].startswith("To continue: "):
+                break
+        else:
+            continue
+        if any((c.get("author") or {}).get("login") in TRUSTED_LOGINS for c in comments[index + 1:]):
+            continue
+        found.append({"repo": card["short"], "number": card["number"], "title": card["title"], "url": card["url"],
+                      "waitingFor": lines[0][len("Waiting for: "):], "toContinue": lines[1][len("To continue: "):],
+                      "since": _ts(comments[index].get("createdAt")) or 0})
+    return sorted(found, key=lambda c: c["since"])
 
 
 def waiting(result: dict, reason: str, message: str) -> dict:

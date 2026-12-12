@@ -4,7 +4,7 @@
   var view = document.getElementById("view");
   var subtitle = document.getElementById("subtitle");
   var TABS = ["machine", "setup"];
-  var state = null, agents = null, picker = null, nightly = null, latest = {}, tokenProblem = null, message = "", poll = null, tab = "machine", refreshTimer = null;
+  var state = null, agents = null, picker = null, waitingCards = [], nightly = null, latest = {}, tokenProblem = null, message = "", poll = null, tab = "machine", refreshTimer = null;
   var LABELS = { setup: "Set up", status: "Refresh status", remove: "Remove", "update-tools": "Update tools" };
   var REFRESH_MS = 5 * 60 * 1000;
 
@@ -76,7 +76,7 @@
   function renderMachine() {
     if (state.missing) return notConfigured();
     var p = parsed();
-    var html = tokenNote() + (needsSetup() ? setupNote() : "") + pickerLine() + nightlyLine();
+    var html = tokenNote() + (needsSetup() ? setupNote() : "") + pickerLine() + waitingList() + nightlyLine();
     if (!p) {
       html += state.status && state.status.status !== "ok" ? '<div class="a-note a-note--warning">' + esc(state.status.message || "The status could not be read.") + "</div>" : '<p class="a-empty">No status yet.</p>';
       return html + agentCards(null);
@@ -149,6 +149,14 @@
     else if (w) html += '<div class="hrow picker"><span class="dot dot--warn"></span>Not picking up (' + esc(when(w.at)) + "): " + esc(w.message) + "</div>";
     if (rel && rel.finished && rel.finished.length) html += '<div class="hrow picker"><span class="dot"></span>Release checks took ' + rel.finished.map(function (f) { return esc((f.title ? f.title + " " : "") + f.minutes + " min"); }).join(", ") + "</div>";
     return html;
+  }
+
+  function waitingList() {
+    if (!waitingCards.length) return "";
+    return '<div class="a-card"><div class="a-card__head"><h2 class="a-card__title">Waiting for you</h2></div>' + waitingCards.map(function (c) {
+      return '<div class="mrow"><div><a href="' + esc(c.url) + '" target="_blank" rel="noopener">#' + c.number + " " + esc(c.title) + '</a><div class="a-muted small">' + esc(c.repo) +
+        "</div><div>Waiting for: " + esc(c.waitingFor) + "</div><div>To continue: " + esc(c.toContinue) + "</div></div></div>";
+    }).join("") + "</div>";
   }
 
   function agentCards(p) {
@@ -285,6 +293,7 @@
 
   function loadMachine() {
     request("api/agents").then(function (r) { if (r.ok) { agents = r.body; if (state) render(); } });
+    request("api/waiting").then(function (r) { if (r.ok) { waitingCards = r.body.cards || []; if (state) render(); } });
     request("api/nightly").then(function (r) { if (r.ok) { nightly = r.body; if (state) render(); } });
     return request("api/picker").then(function (r) { if (r.ok) { picker = r.body; if (state) render(); } });
   }

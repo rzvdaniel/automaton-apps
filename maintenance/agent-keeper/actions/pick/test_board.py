@@ -741,3 +741,39 @@ class ParallelAgentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WaitingCardsTests(unittest.TestCase):
+    def pause(self, text, at, login="rzvdaniel-bot"):
+        return {"author": {"login": login}, "body": text, "createdAt": at, "url": "u"}
+
+    def test_every_pause_the_board_causes_writes_both_lines(self):
+        pr = {"number": 7, "state": "MERGED", "closes": True, "mergedAt": "2026-11-29T10:00:00Z"}
+        gh = Fake([card(1, body="no section"), card(2, prs=[pr])])
+        board.pick_up(gh, cfg())
+        bodies = [c[2]["body"] for c in gh.calls if c[0] == "POST" and c[1].endswith("/comments")]
+        self.assertEqual(len(bodies), 2)
+        for body in bodies:
+            first, second = body.split("\n")
+            self.assertTrue(first.startswith("Waiting for: ") and second.startswith("To continue: "))
+
+    def test_changes_needed_after_two_rounds_writes_both_lines(self):
+        review = lambda n: {"state": "CHANGES_REQUESTED", "body": "x", "createdAt": f"2026-11-2{n}T10:00:00Z", "authorAssociation": "OWNER"}
+        pr = {"number": 9, "state": "OPEN", "headRefName": "agent/1-x", "reviews": {"nodes": [review(1), review(2), review(3)]}}
+        gh = Fake([card(1, prs=[pr])])
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["moved"], ["rzvdaniel/automaton#1 to Inbox"])
+        body = [c[2]["body"] for c in gh.calls if c[0] == "POST" and c[1].endswith("/comments")][0]
+        self.assertTrue(body.startswith("Waiting for: ") and "\nTo continue: " in body)
+
+    def test_lists_the_card_oldest_first_and_drops_it_once_it_moves_on(self):
+        old = card(1, status="Inbox", comments=[self.pause(board.NOT_SHAPED_COMMENT, "2026-11-26T10:00:00Z")])
+        new = card(2, status="Inbox", comments=[self.pause(board.pause_comment("a", "b"), "2026-12-01T10:00:00Z")])
+        moved = card(3, status="Inbox", comments=[self.pause(board.NOT_SHAPED_COMMENT, "2026-11-27T10:00:00Z"),
+                                                   self.pause("Agent Keeper started this card.", "2026-11-28T10:00:00Z")])
+        running = card(4, status="Running", comments=[self.pause(board.NOT_SHAPED_COMMENT, "2026-11-27T10:00:00Z")])
+        cards = [new, old, moved, running]
+        found = board.waiting_cards({"cards": [dict(c, short=c["repo"].split("/")[-1]) for c in cards]}, cfg())
+        self.assertEqual([c["number"] for c in found], [1, 2])
+        self.assertTrue(found[0]["waitingFor"] and found[0]["toContinue"])
+        self.assertEqual(found[1]["toContinue"], "b")
