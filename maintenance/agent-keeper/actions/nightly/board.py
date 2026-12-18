@@ -669,6 +669,18 @@ def merged_pr_blocking(card: dict) -> dict | None:
     return pr
 
 
+def finished_own_pr(card: dict) -> dict | None:
+    own = f"agent/{card['number']}-"
+    merged = [p for p in card["prs"] if p.get("state") == "MERGED" and (p.get("closes") or str(p.get("headRefName") or "").startswith(own))
+              and (_ts(p.get("createdAt")) or 0) >= (card.get("started") or 0)]
+    return max(merged, key=lambda p: _ts(p.get("mergedAt")) or 0) if merged else None
+
+
+def idle_running_comment(pr: dict) -> str:
+    return pause_comment(f"PR #{pr['number']} is merged and no agent run works on this card, so it moved to {REVIEW}.",
+                         "close the issue if the work is done, or comment \"next round\" and move it to Ready for agents.")
+
+
 def merged_skip_comment(pr: dict) -> str:
     return pause_comment(f"PR #{pr['number']} already merged and closes this Ready card, so it is skipped.",
                          "close the issue if the work is done, or comment \"next round\" to continue it.")
@@ -706,9 +718,25 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
     import time
     now = time.time()
     limits = learn_limits(gh, config, board, now)
-    holders = running_cards(board, config)
+    holders = []
+    for c in running_cards(board, config):
+        pr = None if c["item"] in active_home_ids or (c["repo"], c["number"]) in taken else finished_own_pr(c)
+        if not pr:
+            holders.append(c)
+            continue
+        try:
+            move(gh, board, c, REVIEW)
+        except BoardError:
+            holders.append(c)
+            continue
+        said = idle_running_comment(pr)
+        if not any((x.get("body") or "") == said for x in c["comments"]):
+            gh.request("POST", f"/repos/{c['repo']}/issues/{c['number']}/comments", {"body": said})
+        result["moved"].append(f"{c['repo']}#{c['number']} to {REVIEW}")
     if len(holders) >= config.parallel:
-        return waiting(result, "running", ", ".join(f"{c['short']}#{c['number']}" for c in holders) + " is in Running; nothing to pick until it leaves.")
+        why = ["an agent run works on it" if c["item"] in active_home_ids or (c["repo"], c["number"]) in taken
+               else "no agent run works on it but no merged pull request of its own closes it" for c in holders]
+        return waiting(result, "running", "; ".join(f"{c['short']}#{c['number']} is in Running ({w})" for c, w in zip(holders, why)) + "; nothing to pick until it leaves.")
     busy = busy_tools(config, board, taken)
     agent, until = choose_agent(config, limits, now, busy)
     if not agent:

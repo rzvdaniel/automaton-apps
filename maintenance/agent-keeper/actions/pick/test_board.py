@@ -177,6 +177,26 @@ class PickTests(unittest.TestCase):
         self.assertIn("automaton#5 is in Running", out["message"])
         self.assertFalse([c for c in gh.calls if "dispatches" in c[1]])
 
+    MERGED_OWN = {"number": 9, "state": "MERGED", "headRefName": "agent/5-work", "body": "Part of #5", "mergedAt": "2026-12-17T10:00:00Z"}
+
+    def test_idle_running_card_with_merged_own_pr_moves_to_verify_and_does_not_block(self):
+        gh = Fake([card(5, "Running", prs=[self.MERGED_OWN]), card(6)])
+        out = board.pick_up(gh, cfg())
+        self.assertIn(("move", "I5", "o-Verify"), gh.calls)
+        self.assertEqual(len([c for c in gh.calls if c[:2] == ("POST", "/repos/rzvdaniel/automaton/issues/5/comments")]), 1)
+        self.assertEqual(out["picked"], "rzvdaniel/automaton#6")
+
+    def test_running_card_with_a_run_in_flight_still_blocks(self):
+        gh = Fake([card(5, "Running", prs=[self.MERGED_OWN]), card(6)], runs=[self.RUN])
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["picked"], "")
+        self.assertNotIn(("move", "I5", "o-Verify"), gh.calls)
+        self.assertEqual(out["waiting"], "agent_go")
+
+    def test_skip_message_names_card_and_reason(self):
+        gh = Fake([card(5, "Running"), card(6)])
+        self.assertIn("automaton#5 is in Running (no agent run works on it but no merged", board.pick_up(gh, cfg())["message"])
+
     def test_empty_running_starts_the_top_ready_card(self):
         gh = Fake([card(5, "Done"), card(6), card(7)])
         self.assertEqual(board.pick_up(gh, cfg())["picked"], "rzvdaniel/automaton#6")
