@@ -621,6 +621,19 @@ class NeedsChangesTests(unittest.TestCase):
         self.assertTrue(any(c[0] == "POST" and "/labels" in c[1] and c[2] == {"labels": ["agent:human-review"]} for c in gh.calls))
         self.assertTrue(any(c[0] == "POST" and "/comments" in c[1] and "2 fix rounds" in c[2]["body"] for c in gh.calls))
 
+    def test_inbox_card_whose_pr_needs_changes_is_picked_again(self):
+        pr = self._pr(2533, "agent/2530-x", reviews=[self._rev("CHANGES_REQUESTED", "changes", "2026-11-28T10:00:00Z", assoc="OWNER")])
+        gh = Fake([card(5, status="Inbox", prs=[pr])])
+        out = board.pick_up(gh, cfg())
+        self.assertEqual(out["picked"], "rzvdaniel/automaton#5")
+
+    def test_inbox_card_marked_human_review_is_left_alone(self):
+        pr = self._pr(2533, "agent/2530-x", reviews=[self._rev("CHANGES_REQUESTED", "changes", "2026-11-28T10:00:00Z", assoc="OWNER")])
+        c = card(5, status="Inbox", prs=[pr])
+        c["labels"] = ["agent:human-review"]
+        out = board.pick_up(Fake([c]), cfg())
+        self.assertEqual(out["picked"], "")
+
 
 class OnlyReadyToRunningTests(unittest.TestCase):
     """Agent Keeper moves a card only from Ready to Running (#2034): a PR's merge or close is the run's business."""
