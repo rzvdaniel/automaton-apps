@@ -743,7 +743,7 @@ def pick_up(gh: GitHub, config: Config, runner_ok=None, ignore_run: str = "") ->
         return waiting(result, "limit" if until else "busy", no_agent_message(config, until, busy))
     running_areas = {a for a in (area(c) for c in board["cards"] if (c["repo"], c["number"]) in taken) if a}
     for card in board["cards"]:
-        if card["status"] not in (REVIEW, READY) or card["short"] not in config.repos or not card["open"]:
+        if card["status"] not in (REVIEW, READY, INBOX) or card["short"] not in config.repos or not card["open"]:
             continue
         if any(lbl in card["labels"] for lbl in ("agent:human-review", "agent:failed", "agent:go")):
             continue
