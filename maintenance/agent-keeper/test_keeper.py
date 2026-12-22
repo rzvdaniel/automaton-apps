@@ -457,15 +457,11 @@ class ReadOnlyTests(ServerTests):
             body = json.loads(r.read())
         self.assertEqual(body["token"], "missing")
 
-    def test_nightly_endpoint_without_token(self):
-        with urlopen(self.url + "/api/nightly") as r:
-            self.assertEqual(json.loads(r.read()), {"ok": True, "last": None})
-
     def test_manifest_has_no_verify(self):
         here = os.path.dirname(os.path.abspath(__file__))
         manifest = json.load(open(os.path.join(here, "automaton.json"), encoding="utf-8"))
         names = [x["name"] for x in manifest["application"]["schedules"]]
-        self.assertEqual(names, ["Pick up", "Nightly check"])
+        self.assertEqual(names, ["Pick up"])
         self.assertNotIn("VERIFY_ENABLED", [x["name"] for x in manifest["application"]["settings"]])
         self.assertFalse(os.path.exists(os.path.join(here, "actions", "verify")))
 
@@ -561,9 +557,3 @@ class ActionFolderTest(unittest.TestCase):
                         "m=importlib.util.module_from_spec(s);s.loader.exec_module(m)")
                 r = subprocess.run([sys.executable, "-c", code, os.path.join(dst, "main.py")], cwd=tmp, capture_output=True, text=True)
                 self.assertEqual(r.returncode, 0, f"{name}: {r.stderr}")
-
-    def test_shared_modules_match_pick(self):
-        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "actions")
-        for f in ("board.py", "nightly.py"):
-            with open(os.path.join(root, "pick", f)) as a, open(os.path.join(root, "nightly", f)) as b:
-                self.assertEqual(a.read(), b.read(), f"actions/nightly/{f} must equal actions/pick/{f}")
